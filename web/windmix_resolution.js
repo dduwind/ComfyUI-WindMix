@@ -46,6 +46,18 @@ const sizesFor = (rw, rh) => {
     if (t && RATIO_SIZES[t]) return RATIO_SIZES[t].map(([w, h]) => ({ w: h, h: w }));
     return [];
 };
+// 从宽高反推 preset：宽高走标准 widget，随工作流一定恢复，是"当前选的是哪个"
+// 的可靠依据。ui_state 是自定义字段，某些加载路径下不会恢复（界面就不知选了啥），
+// 故以宽高精确命中代表尺寸表来兜底高亮。反推不出（自定义比例/分辨率）则沿用 ui_state。
+const inferPresetFromSize = (w, h) => {
+    if (!w || !h) return null;
+    for (const p of PRESETS) {
+        if (sizesFor(p.w, p.h).some((s) => s.w === w && s.h === h)) {
+            return { mode: "preset", rw: p.w, rh: p.h };
+        }
+    }
+    return null;
+};
 
 const css = (el, s) => { el.style.cssText = s; return el; };
 const mkDiv = (s = "") => css(document.createElement("div"), s);
@@ -114,18 +126,46 @@ app.registerExtension({
         }
 
         // ── 状态 ──
+        // UI 选择（比例/模式/基准/粒度）存进 node.properties 随工作流持久化；
+        // 宽高仍走标准 widget（widgets_values），这里只补存其余四类状态。
+        const UI_STATE_KEY = "windmix_resolution_ui";
+        const readUiState = (props) => {
+            try {
+                const raw = props?.[UI_STATE_KEY];
+                // JSON 往返脱 Vue Proxy：Nodes 2.0 下 properties 被包裹，
+                // structuredClone 直接拒绝 Proxy（fancy_timer_node 踩过）。
+                return raw ? JSON.parse(JSON.stringify(raw)) : null;
+            } catch (e) { return null; }
+        };
+
+        const _saved = readUiState(node.properties);
+        const _w = Number(wW.value) || 1024;
+        const _h = Number(wH.value) || 1024;
+        // 宽高精确命中代表尺寸表时以宽高反推比例，兜底 ui_state 未恢复的情况。
+        // 仅当 ui_state 缺失或明确是 preset 时才反推；ratio/res 是用户主动选的，不覆盖。
+        const _inferred = inferPresetFromSize(_w, _h);
+        const _useInfer = _inferred && (!_saved || !_saved.mode || _saved.mode === "preset");
         const st = {
-            mode: "preset",         // "preset" | "ratio" | "res"
-            rw: 1, rh: 1,
-            base: 1024,
-            snap: 16,
-            w: Number(wW.value) || 1024,
-            h: Number(wH.value) || 1024,
+            mode: (_useInfer ? _inferred.mode : _saved?.mode) || "preset",   // "preset" | "ratio" | "res"
+            rw:   (_useInfer ? _inferred.rw   : _saved?.rw)   || 1,
+            rh:   (_useInfer ? _inferred.rh   : _saved?.rh)   || 1,
+            base: _saved?.base || 1024,
+            snap: _saved?.snap || 16,
+            w: _w,
+            h: _h,
         };
 
         const pushValues = () => {
             wW.value = st.w;
             wH.value = st.h;
+            // 每次渲染把 UI 状态写回 properties（JSON 往返，避免 Proxy 被序列化拒绝）
+            try {
+                if (!node.properties) node.properties = {};
+                node.properties[UI_STATE_KEY] = JSON.parse(JSON.stringify({
+                    mode: st.mode, rw: st.rw, rh: st.rh,
+                    base: st.base, snap: st.snap,
+                }));
+            } catch (e) {}
             app.graph.setDirtyCanvas(true);
         };
 
@@ -305,6 +345,45 @@ app.registerExtension({
             pushValues();
         }
 
+        // 加载工作流时把持久化的 UI 状态重新应用到 st 并渲染。
+        node._wmResolutionApply = (saved) => {
+            // 宽高以 widget 为准（origOnConfigure 已把 widgets_values 填好）
+            const w = Number(wW.value), h = Number(wH.value);
+            if (w) st.w = w;
+            if (h) st.h = h;
+            if (saved) {
+                if (saved.mode) st.mode = saved.mode;
+                if (saved.rw)   st.rw   = saved.rw;
+                if (saved.rh)   st.rh   = saved.rh;
+                if (saved.base) st.base = saved.base;
+                if (saved.snap) st.snap = saved.snap;
+            }
+            // 从宽高反推比例高亮：widget 值随工作流一定恢复，ui_state 却可能在
+            // 某些加载路径丢失。命中代表尺寸表就以宽高为准，保证界面显示"选的是哪个"。
+            // 仅当 ui_state 缺失或明确是 preset 时才反推；ratio/res 是用户主动选的，不覆盖。
+            const inferred = inferPresetFromSize(st.w, st.h);
+            if (inferred && (!saved || !saved.mode || saved.mode === "preset")) {
+                st.mode = inferred.mode;
+                st.rw = inferred.rw;
+                st.rh = inferred.rh;
+            }
+            render();
+        };
+
+        // onConfigure 在 nodeCreated 之后触发：从传入的 info.properties 读回。
+        // 不能用 this.properties——nodeCreated 末尾的 render() 已把默认值写进去了。
+        const origOnConfigure = node.onConfigure;
+        node.onConfigure = function (info) {
+            const r = origOnConfigure?.apply(this, arguments);
+            try {
+                const saved = readUiState(info?.properties);
+                if (saved && this._wmResolutionApply) {
+                    this._wmResolutionApply(saved);
+                }
+            } catch (e) {}
+            return r;
+        };
+
         // ── DOM widget 注册 ──
         const host = document.createElement("div");
         host.style.cssText = "width:100%;box-sizing:border-box;";
@@ -341,6 +420,25 @@ app.registerExtension({
         node.setSize([Math.max(MIN_W, node.size[0] || 360), node.size[1]]);
         requestAnimationFrame(fitNode);
         setTimeout(fitNode, 120);
+
+        // 延迟兜底：某些加载路径下 widgets_values 晚于 nodeCreated/onConfigure 才填好，
+        // 初始 render 用的是默认值。定时检测 widget 值与 st 不一致时，重新反推高亮。
+        // 只在 preset 模式且未命中当前 st 比例时纠正，避免干扰用户正在编辑的状态。
+        let _syncTries = 0;
+        const syncFromWidget = () => {
+            if (_syncTries++ > 30) return;              // 最多 ~3s，避免常驻定时器
+            const w = Number(wW.value), h = Number(wH.value);
+            if (!w || !h) { setTimeout(syncFromWidget, 100); return; }
+            if (st.mode === "preset" && (w !== st.w || h !== st.h)) {
+                const inferred = inferPresetFromSize(w, h);
+                if (inferred && (inferred.rw !== st.rw || inferred.rh !== st.rh)) {
+                    st.w = w; st.h = h;
+                    st.mode = inferred.mode; st.rw = inferred.rw; st.rh = inferred.rh;
+                    render();
+                }
+            }
+        };
+        setTimeout(syncFromWidget, 100);
 
         // ResizeObserver 实时同步
         if (typeof ResizeObserver !== "undefined") {
