@@ -2,13 +2,34 @@ import { app } from "../../scripts/app.js";
 
 // WindMix - 分辨率 (Resolution)
 // 搬运自 ComfyUI-TJ_NODE 的 TJ_Resolution；去除 auto_set / 底部预览图 / TJ 标识。
-// UI 灰阶配色跟随 ComfyUI 系统主题变量；仅控件选中态保留 WindMix 紫（#534AB7）。
+// UI 灰阶配色跟随 ComfyUI 系统主题；仅控件选中态保留 WindMix 紫（#534AB7）。
+// 原 TJ 版用的 --node-component-* / --component-node-* 变量在 ComfyUI 与 WindMix 均未定义，
+// 一律吃浅色 fallback → 深色界面白边。这里改用自有多主题令牌（跟随 html.dark-theme）。
 
 const NODE_CLASS = "WindMix_Resolution";
 
 const ACCENT      = "#534AB7";
 const ACCENT_TEXT = "#9b8af5";
 const ACCENT_SOFT = "rgba(83, 74, 183, 0.28)";
+
+// 双主题令牌：浅色默认，html.dark-theme 覆盖（与 lora_manager 的 --wm-lo-* 同款机制）。
+// 定义在 .wm-res-wrap 上，节点内所有控件继承；fallback 值与浅色令牌一致，兼容令牌未注入的场景。
+(function injectResolutionThemeStyle() {
+    if (document.getElementById("wm-res-theme-style")) return;
+    const s = document.createElement("style");
+    s.id = "wm-res-theme-style";
+    s.textContent = `
+.wm-res-wrap {
+  --wm-res-panel:#ffffff; --wm-res-field:#f0f0f0; --wm-res-hover:#e0e0e0;
+  --wm-res-line:#cccccc; --wm-res-fg:#000000; --wm-res-dim:#666666;
+}
+html.dark-theme .wm-res-wrap {
+  --wm-res-panel:#2f2f33; --wm-res-field:#212123; --wm-res-hover:#333338;
+  --wm-res-line:#424246; --wm-res-fg:#ececee; --wm-res-dim:#9a9aa2;
+}
+`;
+    document.head.appendChild(s);
+})();
 
 const PRESETS = [
     { label: "1:1",  w: 1, h: 1 },
@@ -66,9 +87,9 @@ const mkSpan = (t, s = "") => { const e = css(document.createElement("span"), s)
 const BTN_BASE = `
     display:flex;align-items:center;justify-content:center;gap:6px;
     padding:7px 8px;font-size:12px;cursor:pointer;
-    background:var(--component-node-widget-background, #f0f0f0);
-    color:var(--node-component-widget-input, #000);
-    border:1px solid var(--node-component-border, #ccc);border-radius:6px;
+    background:var(--wm-res-field, #f0f0f0);
+    color:var(--wm-res-fg, #000000);
+    border:1px solid var(--wm-res-line, #cccccc);border-radius:6px;
     font-family:inherit;transition:background .12s,border-color .12s;
 `;
 
@@ -80,17 +101,17 @@ function mkBtn(txt, fn, extra = "") {
 }
 function setActive(btn, on) {
     if (!btn) return;
-    btn.style.background = on ? ACCENT : "var(--component-node-widget-background, #f0f0f0)";
-    btn.style.borderColor = on ? ACCENT : "var(--node-component-border, #ccc)";
-    btn.style.color = on ? "#fff" : "var(--node-component-widget-input, #000)";
+    btn.style.background = on ? ACCENT : "var(--wm-res-field, #f0f0f0)";
+    btn.style.borderColor = on ? ACCENT : "var(--wm-res-line, #cccccc)";
+    btn.style.color = on ? "#fff" : "var(--wm-res-fg, #000000)";
     btn.style.fontWeight = on ? "600" : "400";
 }
 function mkNumInput(val, onChange) {
     const i = css(document.createElement("input"), `
         width:100%;box-sizing:border-box;text-align:center;
-        background:var(--component-node-widget-background, #f0f0f0);
-        color:var(--node-component-widget-input, #000);
-        border:1px solid var(--node-component-border, #ccc);border-radius:6px;
+        background:var(--wm-res-field, #f0f0f0);
+        color:var(--wm-res-fg, #000000);
+        border:1px solid var(--wm-res-line, #cccccc);border-radius:6px;
         padding:8px 4px;font-size:15px;font-weight:700;font-family:inherit;
     `);
     i.type = "number";
@@ -105,7 +126,7 @@ function mkShape(rw, rh) {
     if (rw >= rh) h = Math.max(6, Math.round(box * rh / rw));
     else w = Math.max(6, Math.round(box * rw / rh));
     const wrap = mkDiv(`width:${box}px;height:${box}px;display:flex;align-items:center;justify-content:center;flex-shrink:0;`);
-    wrap.appendChild(mkDiv(`width:${w}px;height:${h}px;background:var(--text-secondary, #888);border-radius:2px;`));
+    wrap.appendChild(mkDiv(`width:${w}px;height:${h}px;background:var(--wm-res-dim, #888888);border-radius:2px;`));
     return wrap;
 }
 
@@ -171,10 +192,11 @@ app.registerExtension({
 
         // ── 容器 ──
         const wrap = mkDiv(`
-            padding:10px;background:var(--node-component-surface, #fff);border-radius:8px;
-            font-family:'Segoe UI',sans-serif;color:var(--node-component-widget-input, #000);
+            padding:10px;background:var(--wm-res-panel, #ffffff);border-radius:8px;
+            font-family:'Segoe UI',sans-serif;color:var(--wm-res-fg, #000000);
             width:100%;box-sizing:border-box;
         `);
+        wrap.className = "wm-res-wrap";
 
         // 1) 比例预设 3x3 网格
         const grid = mkDiv("display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px;");
@@ -200,16 +222,16 @@ app.registerExtension({
         modeRow.append(bModeRatio, bModeRes);
 
         // 3) 面板
-        const panel = mkDiv("border:1px solid var(--node-component-border, #ccc);border-radius:8px;padding:12px;background:var(--component-node-widget-background, #f0f0f0);");
+        const panel = mkDiv("border:1px solid var(--wm-res-line, #cccccc);border-radius:8px;padding:12px;background:var(--wm-res-field, #f0f0f0);");
         wrap.appendChild(panel);
 
         // 3-0) 比例代表分辨率列表（preset 模式专用）
-        const sizeList = mkDiv("display:flex;flex-direction:column;border:1px solid var(--node-component-border, #ccc);border-radius:8px;overflow:hidden;");
+        const sizeList = mkDiv("display:flex;flex-direction:column;border:1px solid var(--wm-res-line, #cccccc);border-radius:8px;overflow:hidden;");
         panel.appendChild(sizeList);
 
         // 3-1) 比例输入行（ratio 模式专用）
         const ratioRow = mkDiv("display:flex;align-items:center;gap:8px;margin-bottom:10px;");
-        ratioRow.appendChild(mkSpan("RATIO", "color:var(--text-secondary, #666);font-size:11px;letter-spacing:.08em;flex-shrink:0;"));
+        ratioRow.appendChild(mkSpan("RATIO", "color:var(--wm-res-dim, #666666);font-size:11px;letter-spacing:.08em;flex-shrink:0;"));
         const rwIn = mkNumInput(st.rw, (v) => { st.rw = Math.max(1, parseFloat(v) || 1); applyFromWidth(); render("rw"); });
         const rhIn = mkNumInput(st.rh, (v) => { st.rh = Math.max(1, parseFloat(v) || 1); applyFromHeight(); render("rh"); });
         const swapRatio = mkBtn("⇄", () => {
@@ -235,8 +257,8 @@ app.registerExtension({
         const whLabels = mkDiv("display:flex;gap:8px;margin-bottom:4px;");
         const whRow = mkDiv("display:flex;align-items:center;gap:8px;margin-bottom:10px;");
         panel.append(whLabels, whRow);
-        const lblW = mkSpan("WIDTH", "flex:1;text-align:center;color:var(--text-secondary, #666);font-size:11px;letter-spacing:.08em;");
-        const lblH = mkSpan("HEIGHT", "flex:1;text-align:center;color:var(--text-secondary, #666);font-size:11px;letter-spacing:.08em;");
+        const lblW = mkSpan("WIDTH", "flex:1;text-align:center;color:var(--wm-res-dim, #666666);font-size:11px;letter-spacing:.08em;");
+        const lblH = mkSpan("HEIGHT", "flex:1;text-align:center;color:var(--wm-res-dim, #666666);font-size:11px;letter-spacing:.08em;");
         whLabels.append(lblW, lblH);
 
         const wIn = mkNumInput(st.w, (v) => {
@@ -258,7 +280,7 @@ app.registerExtension({
         // 3-4) 对齐粒度
         const snapRow = mkDiv("display:flex;align-items:center;gap:6px;margin-bottom:12px;");
         panel.appendChild(snapRow);
-        snapRow.appendChild(mkSpan("⊞", "color:var(--text-secondary, #666);font-size:14px;flex-shrink:0;"));
+        snapRow.appendChild(mkSpan("⊞", "color:var(--wm-res-dim, #666666);font-size:14px;flex-shrink:0;"));
         const snapBtns = SNAPS.map((s) => {
             const b = mkBtn(String(s), () => { st.snap = s; applySnap(); render(); },
                 "padding:4px 9px;font-size:11px;flex-shrink:0;");
@@ -284,13 +306,13 @@ app.registerExtension({
                 const on = (s2.w === st.w && s2.h === st.h);
                 const row = mkDiv(`
                     padding:11px 8px;text-align:center;cursor:pointer;font-size:14px;
-                    border-bottom:${i < list.length - 1 ? "1px solid var(--node-component-border, #ccc)" : "none"};
+                    border-bottom:${i < list.length - 1 ? "1px solid var(--wm-res-line, #cccccc)" : "none"};
                     background:${on ? ACCENT_SOFT : "transparent"};
-                    color:${on ? ACCENT_TEXT : "var(--node-component-widget-input, #000)"};
+                    color:${on ? ACCENT_TEXT : "var(--wm-res-fg, #000000)"};
                     font-weight:${on ? "700" : "400"};
                 `);
                 row.textContent = `${s2.w} × ${s2.h}`;
-                row.onmouseenter = () => { if (!on) row.style.background = "var(--component-node-widget-background-hovered, #e0e0e0)"; };
+                row.onmouseenter = () => { if (!on) row.style.background = "var(--wm-res-hover, #e0e0e0)"; };
                 row.onmouseleave = () => { if (!on) row.style.background = "transparent"; };
                 row.onclick = () => { st.w = s2.w; st.h = s2.h; render(); };
                 sizeList.appendChild(row);
