@@ -11,12 +11,12 @@
 //
 // 每个接口接一个 MODEL 对象（UNETLoader 输出，或模型融合节点输出的融合模型）。
 //
-// NODE_TYPES 里同时带上旧键 WindMixUNet3XY：老工作流存的还是旧键，
-//   那两个注册键是两个独立类对象（后端用空壳子类做别名），各自装一次钩子，不会重复。
+// NODE_TYPES 只留现役注册键 WindMixUNet2XY。旧键 WindMixUNet3XY 的兼容别名
+// 已于 2026-12-08 在后端删除（只服务一张自己的老图），前端不必再挂它。
 
 import { app } from "../../scripts/app.js";
 
-const NODE_TYPES = ["WindMixUNet2XY", "WindMixUNet3XY"];
+const NODE_TYPES = ["WindMixUNet2XY"];
 const MAX_MODELS = 20;
 
 app.registerExtension({

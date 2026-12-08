@@ -7,8 +7,10 @@
 #   - WindMix_UNETLoaderWithName        (WindMix_ModelLoaderWithName.py)
 #   - Wind_WildcardConcat_Dynamic    (Wind_WildcardConcat_Dynamic.py + web/wind_wildcard_concat.js)
 #
-# Second batch, from ComfyUI-CRT-Nodes:
-#   - FancyTimerNode  (Fancy_Timer_Node.py + web/fancy_timer_node.js)
+# 第二批，来自 ComfyUI-CRT-Nodes：
+#   - FancyTimerNode 已删除（用户改用顶栏的 Execution Timer 胶囊）。
+#     它的字体路由留在 nodes/windmix_font_route.py，字体加载逻辑并进了
+#     web/windmix_timer_widget.js —— 胶囊仍然要那份 DS-Digital 字体。
 #
 # Own additions (not lifted from other plugins):
 #   - WindMix_PromptGroups  (WindMix_PromptGroups.py) — promptLine-style batch
@@ -58,7 +60,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {}
 NODE_MODULES = [
     "WindMix_ModelLoaderWithName",
     "Wind_WildcardConcat_Dynamic",
-    "Fancy_Timer_Node",
+    "windmix_font_route",       # 只注册 /windmix/font/<file>，不带节点
     "WindMix_PromptGroups",
     "wind_efficiency_nodes",
     "xy",

@@ -2,9 +2,12 @@
  * WindMix — Execution Timer Widget
  *
  * A zero-click timer capsule. It lives on the page from the moment ComfyUI
- * opens (no node required in the workflow) and reads the same GlobalTimer
- * singleton that powers the "Fancy Timer Node" canvas node, so both displays
- * always agree.
+ * opens (no node required in the workflow) and drives its own Clock straight
+ * from the api execution events.
+ *
+ * 来历：以前这里接管 canvas 上「🧩 Fancy Timer Node」的 GlobalTimer 单例，
+ * 那个节点已经删除，于是把它的字体加载（DS-Digital）和时钟起点/终点都搬进
+ * 本模块 —— 现在胶囊完全自给自足，不再依赖 window 上的跨模块桥。
  *
  * Interaction model is copied from the native run button (ComfyActionbar.vue):
  *   - the capsule floats over the canvas and can be dragged anywhere
@@ -25,6 +28,60 @@ const ID_CHIP = "windmix-timer-widget";
 const ID_PANEL = "wm-timer-panel";
 const ID_MENU = "wm-timer-menu";
 const ID_DROP = "wm-timer-dropzone";
+
+/* ---------------------------------------------------------------- font */
+
+/* ComfyUI 只把 web/ 目录挂在 /extensions/ 下，顶层的 Font/ 浏览器够不到，
+   所以走 nodes/windmix_font_route.py 的 /windmix/font/<file> 读出来，
+   再以 data: URL 塞进 @font-face。原始实现来自 ComfyUI-CRT-Nodes，
+   原来住在 web/fancy_timer_node.js，节点删掉后就搬到这里。 */
+const FONT_FILE = "DS-Digital-Bold.ttf";
+const FONT_FAMILY = "DS-Digital";
+const FONT_STYLE_ID = "windmix-timer-font";
+let _fontPromise = null;
+
+async function _loadFontAsDataURL(url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const buf = await r.arrayBuffer();
+    // 分块 btoa，避免超长参数把调用栈打爆
+    const bytes = new Uint8Array(buf);
+    let bin = "";
+    const CHUNK = 0x8000;
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+    }
+    return "data:font/ttf;base64," + btoa(bin);
+  } catch (e) {
+    console.warn("[WindMix timer] 字体加载失败：", e);
+    return null;
+  }
+}
+
+// 幂等 + 并发安全：多次调用共用同一个 in-flight promise，只会注入一次 @font-face。
+function ensureDsFont() {
+  if (_fontPromise) return _fontPromise;
+  _fontPromise = (async () => {
+    if (document.getElementById(FONT_STYLE_ID)) return true;
+    const dataUrl = await _loadFontAsDataURL("/windmix/font/" + encodeURIComponent(FONT_FILE));
+    if (!dataUrl) {
+      console.warn(`[WindMix timer] 取不到 ${FONT_FILE}，退回系统等宽字体`);
+      return false;
+    }
+    const style = document.createElement("style");
+    style.id = FONT_STYLE_ID;
+    style.textContent = `@font-face {
+      font-family: "${FONT_FAMILY}";
+      src: url("${dataUrl}") format("truetype");
+      font-weight: normal;
+      font-style: normal;
+    }`;
+    document.head.appendChild(style);
+    return true;
+  })();
+  return _fontPromise;
+}
 
 const LS = {
   docked: "windmix_timer_docked",
@@ -96,9 +153,7 @@ const state = {
 /* ----------------------------------------------------------------- clock */
 
 /**
- * Thin facade over the run/stop signal. Primary source is the shared
- * GlobalTimer (hooked below); the raw api events are the fallback if the
- * Fancy Timer node module is unavailable.
+ * Thin facade over the run/stop signal, fed by hookTimer() 直接挂的 api 事件。
  */
 const Clock = {
   running: false,
@@ -898,10 +953,9 @@ function bindGlobal() {
 }
 
 /**
- * Feed NodeMeter straight from the api events. This runs alongside whichever
- * Clock source is active: the `execution_start` / `executing` listeners inside
- * hookTimer() are the fallback path only (it returns early once the Fancy Timer
- * module is present), and node timing must not depend on that.
+ * Feed NodeMeter straight from the api events. This runs alongside the Clock
+ * source in hookTimer() —— 两者事件相同但职责分开：Clock 只管总时长胶囊，
+ * NodeMeter 只管逐节点明细，互不依赖。
  */
 function bindNodeMeter() {
   api.addEventListener("execution_start", () => NodeMeter.reset());
@@ -927,39 +981,18 @@ function bindNodeMeter() {
 }
 
 /**
- * Drive Clock from the shared GlobalTimer. Falls back to raw api events when
- * the Fancy Timer node module is missing, so the capsule always works.
+ * 计时起点 / 终点直接挂 api 事件。以前是接管 Fancy Timer 节点的 GlobalTimer，
+ * 那个节点删掉后这里就是唯一实现 —— 事件本来就一样：
+ * execution_start 起，executing(null) / execution_error / execution_interrupted 停。
  */
 function hookTimer() {
-  const shared = window.__wmFancyTimer;
-  if (shared && shared.GlobalTimer) {
-    const GT = shared.GlobalTimer;
-    const origStart = GT.start;
-    const origStop = GT.stop;
-
-    GT.start = function (...args) {
-      const ret = origStart.apply(GT, args);
-      Clock.start();
-      return ret;
-    };
-    GT.stop = function (...args) {
-      const wasRunning = GT.isRunning;
-      const ret = origStop.apply(GT, args);
-      if (wasRunning) Clock.stop();
-      return ret;
-    };
-
-    if (GT.isRunning) Clock.start();
-    return true;
-  }
-
   api.addEventListener("execution_start", () => Clock.start());
   api.addEventListener("executing", ({ detail }) => {
     if (detail === null || detail === undefined) Clock.stop();
   });
   api.addEventListener("execution_error", () => Clock.stop());
   api.addEventListener("execution_interrupted", () => Clock.stop());
-  return false;
+  return true;
 }
 
 /* ---------------------------------------------------------------- styles */
@@ -1363,10 +1396,7 @@ app.registerExtension({
     if (document.getElementById(ID_CHIP)) return; // already mounted
 
     ensureStyle();
-    const shared = window.__wmFancyTimer;
-    if (shared && shared.ensureFont) {
-      shared.ensureFont(); // shares the in-flight promise with the node module
-    }
+    ensureDsFont();  // 数字字体是胶囊自己的事（幂等，失败只降级成系统等宽字体）
 
     chip = buildChip();
     document.body.appendChild(chip);

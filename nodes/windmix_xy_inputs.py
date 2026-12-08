@@ -22,7 +22,9 @@
 #   - WindMixUNet2XY ：📊 XY 输入: UNet2
 #       不走本地文件名，改用外部 MODEL 对象直连：model1..model20 动态接口
 #       （前端 web/windmix_xy_unet2.js），可接融合模型。单元格 = (model对象, None, None, 标签)。
-#       2026-10-20 由旧类名 WindMixUNet3XY 改名而来，旧键留作 DEPRECATED 别名 → 老图照常加载。
+#       2026-10-20 由旧类名 WindMixUNet3XY 改名而来。
+#       （旧注册键 WindMixUNet3XY 的 DEPRECATED 别名已删除：只服务历史存档，
+#         实测只有一张自己的老图在用，用不着为它留一个空壳类。）
 #
 #   - WindMixCkptXY  ：⚡ XY 输入: Checkpoint
 #       与 UNet 同一个前端（web/windmix_xy_unet_manager.js 按节点类型配置数据源），
@@ -141,19 +143,6 @@ class WindMixUNet2XY:
         return (("DiT Model", cells),) if cells else (None,)
 
 
-class WindMixUNet3XY(WindMixUNet2XY):
-    """旧注册键兼容别名（2026-10-20 之前的类名，当时显示名是 📊 XY 输入: UNet3）。
-
-    工作流 json 里存的是注册键而不是显示名，所以历史图仍然写着 "WindMixUNet3XY"。
-    这个空壳子类把它继续注册出去（逻辑全部继承自 WindMixUNet2XY），老图就能照常加载；
-    DEPRECATED=True 让「添加节点」搜索菜单默认不再列出它（由前端设置 Comfy.Node.ShowDeprecated
-    控制，关掉即隐藏），新图请用 📊 XY 输入: UNet2。
-    ⚠️ 必须是独立的类对象（而不是把两个键指向同一个类）：前端扩展按 beforeRegisterNodeDef
-    给每个注册类型装动态接口钩子，同一个类被注册两次会把钩子套两层。"""
-
-    DEPRECATED = True
-
-
 class WindMixCkptXY:
     """XY 输入：Checkpoint 底模（新卡片 UI，与 UNet 同一个前端）。每行 = 一个 X/Y 格子。
 
@@ -192,17 +181,16 @@ NODE_CLASS_MAPPINGS = {
     "WindMixLoraXY": WindMixLoraXY,
     "WindMixUNetXY": WindMixUNetXY,
     "WindMixUNet2XY": WindMixUNet2XY,
-    "WindMixUNet3XY": WindMixUNet3XY,   # 旧键兼容别名，见上面类注释
     "WindMixCkptXY": WindMixCkptXY,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     # 注册键就是工作流里的存档标识，改键 = 老图坏掉，所以只做「加新键 + 旧键转别名」：
     #   2026-10-19 显示名轮换：UNet2→UNet（按本地文件名换轴），UNet3→UNet2（外部 MODEL 对象接入）。
-    #   2026-10-20 类名跟着对齐：WindMixUNet3XY → WindMixUNet2XY，旧键留作 DEPRECATED 别名。
+    #   2026-10-20 类名跟着对齐：WindMixUNet3XY → WindMixUNet2XY。
+    #   2026-12-08 旧键 WindMixUNet3XY 的别名彻底删掉（只有一张自己的老图在用）。
     "WindMixLoraXY": "📊 XY 输入: LoRA",
     "WindMixUNetXY": "📊 XY 输入: UNet",
     "WindMixUNet2XY": "📊 XY 输入: UNet2",
-    "WindMixUNet3XY": "📊 XY 输入: UNet2（旧存档兼容）",
     "WindMixCkptXY": "📊 XY 输入: Checkpoint",
 }

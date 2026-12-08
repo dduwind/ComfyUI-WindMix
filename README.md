@@ -110,9 +110,7 @@ ComfyUI/
 | 📊 xy图表 | 📊 XY 输入: LoRA | `WindMixLoraXY` | LoRA 轴（行 UI、配方分组、tag 自动填） |
 | 📊 xy图表 | 📊 XY 输入: UNet | `WindMixUNetXY` | UNet/DiT 轴（卡片行 UI + 文件夹浏览弹窗） |
 | 📊 xy图表 | 📊 XY 输入: UNet2 | `WindMixUNet2XY` | UNet/DiT 轴（外部 MODEL 对象接入，动态接口） |
-| 📊 xy图表 | 📊 XY 输入: UNet2（旧存档兼容） | `WindMixUNet3XY` | 上一个节点改名前的旧注册键，只为让老工作流照常加载；标了 DEPRECATED，搜索菜单默认不出现，新图请用 `WindMixUNet2XY` |
 | 📊 xy图表 | 📊 XY 输入: Checkpoint | `WindMixCkptXY` | 底模轴（与 UNet 同一套界面，数据源换 checkpoints） |
-| 🧩 杂项 | 🧩 Fancy Timer Node | `FancyTimerNode` | 定时 / 延时触发节点 |
 | 🧩 杂项 | 🧩 Prompt Groups | `WindMix_PromptGroups` | 按分隔行切组、批量输出提示词 |
 | 🧩 杂项 | 🧩 Wildcard Concat (Dynamic) | `Wind_WildcardConcat_Dynamic` | 动态通配符拼接（含 `/wildmix/` 路由） |
 | 🧩 杂项 | 🧩 分辨率 | `WindMix_Resolution` | 常用分辨率预设 |
@@ -179,7 +177,7 @@ ComfyUI/
 
 - **🧩 Prompt Groups**：按分隔行（separator 模式）或空行（line 模式）切分组，批量输出多组提示词；切换模式时对应参数自动显隐。
 - **🧩 Wildcard Concat (Dynamic)**：动态通配符拼接，含 `/wildmix/` 路由与 `wildcards/` 词库。
-- **🧩 Fancy Timer Node**：定时 / 延时触发。
+- **⏱ 执行计时胶囊（不是节点）**：页面一打开就浮在画布上，不用往工作流里放任何节点。拖到顶栏即停靠；记录每次运行总时长 + 逐节点耗时明细 + 最近 10 次历史，右键出菜单。数字用 `Font/DS-Digital-Bold.ttf` 七段字体，字体由 `/windmix/font/<file>` 路由提供（`nodes/windmix_font_route.py`）。
 - **🧩 分辨率**：常用分辨率预设。
 - **🧩 图像对比**：把出图结果摆在一起看差异。详见下方独立小节。
 
@@ -226,7 +224,7 @@ ComfyUI/
 
 | 方法 | 路由 | 来源节点 |
 |---|---|---|
-| GET | `/windmix/font/{filename}` | 🧩 Fancy Timer Node |
+| GET | `/windmix/font/{filename}` | ⏱ 执行计时胶囊（提供 `Font/` 里的字体） |
 | GET | `/wildmix/wildcards/files` | 🧩 Wildcard Concat (Dynamic) |
 | GET | `/wildmix/wildcards/lines` | 🧩 Wildcard Concat (Dynamic) |
 | POST | `/wm_compare/save` | 🧩 图像对比（历史图另存到 output，支持 `subfolder`） |
@@ -249,7 +247,7 @@ ComfyUI-WindMix/
 │   ├── WindMix_ModelLoaderWithName.py      # 📦 Checkpoint / UNET Loader With Name
 │   ├── WindMix_PromptGroups.py             # 🧩 Prompt Groups
 │   ├── Wind_WildcardConcat_Dynamic.py      # 🧩 Wildcard Concat
-│   ├── Fancy_Timer_Node.py                 # 🧩 Fancy Timer
+│   ├── windmix_font_route.py               # ⏱ 计时胶囊的字体路由（无节点）
 │   ├── wind_efficiency_nodes.py            # 🚀 效率 / DiT 加载采样器（上游改名）
 │   ├── wind_utils.py                       # 上游 tsc_utils 改名
 │   ├── windmix_lora_nodes.py               # 🎛️ LoRA Stack / Loader
@@ -283,57 +281,48 @@ ComfyUI-WindMix/
 │   └── storage/                   # 词库（进库）+ 运行时数据（已 gitignore）
 ├── presets/                       # 预设管理器数据
 ├── wildcards/                     # 通配符词库
-├── Font/                          # Fancy Timer / 计时胶囊用的 DS-Digital 字体
+├── Font/                          # 计时胶囊用的 DS-Digital 七段数字字体
 └── example_workflows/             # 示例工作流
 ```
 
 ---
 
-## 六、常见问题 / 注意事项
+## 六、常见问题
 
-1. **与原插件共存**
-2. **从旧版升级**：早期版本用过 `efficiency_nodes.py` / `tsc_utils.py` 等上游原名，升级时建议**整体覆盖** `ComfyUI-WindMix/` 目录，避免旧文件残留造成 `sys.modules` 冲突。
-   - 2026-10-20 那次覆盖后要**顺手删掉旧 `web/windmix_xy_unet3.js`**（已改名成 `windmix_xy_unet2.js`）：两个文件都在会各注册一次动态接口钩子。
-   - 同日 `WindMixUNet3XY` 类名改为 `WindMixUNet2XY`，旧键作为 DEPRECATED 别名继续注册，老工作流无需迁移即可加载。
-3. **DiT 换轴前置**：`📊 XY 输入: UNet` / `UNet2` 必须接 `🚀 DiT 效率加载器`；融合模型须与 Loader 同 family。
-4. **改动生效条件**：JS 改完硬刷即可；`api.py` / `*.py` 改动**必须重启 ComfyUI**。
-5. **XY 标签字体**：默认走系统字体（见「依赖」）。若某台机器系统字体都不匹配，可在 `Font/` 放一份 `AlibabaPuHuiTi-3-55-Regular.ttf`，会被优先使用。
-6. **模型预览图**：模型中带文件夹里放**同名图片**（`xxx.safetensors` ↔ `xxx.png` / `xxx.preview.png`）即会显示在预览浮窗；没有同名图就不显示（不再依赖其他插件的预览数据）。
-7. **运行时数据**：`prompt_studio/storage/prompt_data/` 与 `notes/` 由 ComfyUI 运行时自动创建（见 `api.py::_ensure_dirs`），已加入 `.gitignore`。
-8. **为什么 `web_static/` / `web_bundle/` 不放 `web/` 下**：ComfyUI 的 `server.py` 会把插件 `web/` 目录里**任何** `.js` 递归 glob 出来当扩展 import 进主页面，且没有开关可关。旧 Prompt Studio 页面的 jquery / clipboard / main / newbieXmlWizard / `main.entry.js`（约 1.2MB，内含第二份 Vue）不属于扩展，放在 `web/` 下会让每次开页面都白解析一遍，还把全局 `$` 抢进 ComfyUI。它们现在住在后端包目录里，只由 `/WM_prompt/web_ui/{path}` 与 `/WM_sd-webui-prompt-all-in-one-js` 两条路由按需服务。**新加非扩展脚本时同理，别放进 `web/`。**
+1. **XY 换轴前先确认线路**：`📊 XY 输入: UNet` / `UNet2` 必须接 `🚀 DiT 效率加载器` 的 MODEL 输出；融合模型还必须与该加载器同 family（同 CLIP / VAE 类型），否则编码 / 解码维度不匹配，出图被拉花。典型报错 `mat1 and mat2 shapes cannot be multiplied` 基本就是这一条。
+2. **改了代码怎么才生效**：只动前端（`web/*.js`）的，刷新页面就够；稳妥起见用 `Ctrl+F5`，或 F12 → Network 勾上 `Disable cache`（硬刷快捷键被别的软件占用时用这个）。只要碰了 `*.py`、`api.py` 或新增了 HTTP 路由，**必须重启 ComfyUI**，刷页面没用 —— 症状就是"改了但界面毫无变化"。
+3. **模型预览图不显示**：把同名图片放在模型旁边（`xxx.safetensors` ↔ `xxx.png` 或 `xxx.preview.png`），就会出现在预览浮窗；没有同名图就不显示。本插件不读其他管理器的预览缓存，所以"别处能看到 preview、这里没有"是正常的。
 
 ---
 
-## 七、二次开发
+## 七、来源与二次开发
 
-- 每个节点模块末尾自带 `NODE_CLASS_MAPPINGS` / `NODE_DISPLAY_NAME_MAPPINGS`；`__init__.py` 通过 `NODE_MODULES` 列表循环导入，`nodes/xy/` 作为子包单独导入。
-- 新增节点须有 `WEB_DIRECTORY="./web"`（已在根 `__init__.py` 处理）。
-- 前端扩展统一在 `web/` 下，用 `app.registerExtension` + `beforeRegisterNodeDef` 钩子；控件显隐需同时兼容 Nodes 1.0 画布与 Nodes 2.0 Vue 渲染器（同时写 `widget.hidden` 与 `_state.options.hidden`）。
-- 节点文本框等持久化数据走 `required` 段 widget（隐藏可视框但保留序列化），注意不要把内部存储口暴露为可连接输入。
-- **Prompt Studio 是父子 iframe 结构**：改 `postMessage` / `CustomEvent` / `localStorage` 协议名时，**两侧必须同时改**，漏一侧会静默失效。
+本插件是「收编」性质的集合：早期多数节点直接移植自下列开源项目，之后**已按自己的用法大量改写**（界面、持久化、路由、参数语义都动过，有的跟上游已经是两个东西），所以下表只用来标注**关键思路 / 代码的出处**，别拿它当"行为与上游一致"的依据。移植部分版权归原作者所有。
 
----
-
-## 八、致谢
-
-本插件是「收编」性质的集合，绝大多数节点逻辑来自以下开源项目，版权归原作者所有：
-
-| 上游项目 | 收编内容 |
+| 上游项目 | 相关部分 |
 |---|---|
-| [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点全部、📊 XY Plot 引擎 |
+| [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点、📊 XY Plot 引擎的起点 |
 | ComfyUI-Studio-Suite | 🎨 Prompt Studio（iframe 编辑器 + 节点 + 路由） |
 | [sd-webui-prompt-all-in-one](https://github.com/Physton/sd-webui-prompt-all-in-one)（Physton） | Prompt Studio iframe 的编辑器前端与词库体系 |
-| ComfyUI-CRT-Nodes | 🧩 Fancy Timer Node |
+| ComfyUI-CRT-Nodes | 计时胶囊的 DS-Digital 字体注入（原 Fancy Timer 节点） |
 | ComfyUI-ZML-Image | 🎨 合并文本（思路参考，代码自包含） |
-| ComfyUI-FRED-Nodes_v2 | 📦 Checkpoint / UNET Loader With Name |🧩 Wildcard Concat|
-
-
+| ComfyUI-FRED-Nodes_v2 | 📦 名称加载器、🧩 Wildcard Concat |
+| ComfyUI-TJ_NODE | 🚀 模型组合加载器的思路 |
 
 移植代码请遵循各上游项目的原始许可；**分发或商用前请自行确认上游许可条款**。
 
+### 二次开发要点
+
+- 节点模块末尾自带 `NODE_CLASS_MAPPINGS` / `NODE_DISPLAY_NAME_MAPPINGS`；`__init__.py` 通过 `NODE_MODULES` 列表循环导入，`nodes/xy/` 作为子包单独导入。**不带节点、只想注册 HTTP 路由的模块也能挂进这个列表**（如 `windmix_font_route`，没有 node mapping 也不会报错）。
+- `WEB_DIRECTORY="./web"` 已在根 `__init__.py` 处理，新文件丢进 `web/` 就自动当扩展加载。
+- 前端统一 `app.registerExtension` + `beforeRegisterNodeDef` 钩子；控件显隐要同时兼容 Nodes 1.0 画布与 Nodes 2.0（Vue）：`widget.hidden` 和 `widget._state.options.hidden` 都要写，只写一个会出现"关掉了但还占位 / 又冒出来"。
+- 节点上的持久化数据走 `required` 段 widget（隐藏可视框、保留序列化）；**别把内部存储口暴露成可连线输入**，否则用户会不小心接错线。
+- **别把非扩展脚本放进 `web/`**：ComfyUI 的 `server.py` 会把 `web/` 下**任何** `.js` 递归 glob 成扩展注入主页面，没有开关可关。旧 Prompt Studio 页面的 jquery / clipboard / `main.entry.js`（约 1.2MB，内含第二份 Vue）住在后端包目录里，只由 `/WM_prompt/web_ui/{path}` 与 `/WM_sd-webui-prompt-all-in-one-js` 两条路由按需服务；它们放进 `web/` 会让每次开页面白解析一遍，还会把全局 `$` 抢进 ComfyUI。
+- **Prompt Studio 是父子 iframe 结构**：改 `postMessage` / `CustomEvent` / `localStorage` 的协议名时，**两侧必须同时改**，漏一侧会静默失效。
+
 ---
 
-## 九、许可
+## 八、许可
 
 本仓库自身的组织代码以 **MIT** 授权（见 `LICENSE`，如未附则视为待定）；
 自上游移植的部分版权归原作者，遵循其原始许可。
