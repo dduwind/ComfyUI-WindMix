@@ -134,7 +134,7 @@ ComfyUI/
 
 ### 3. 模型组合加载器（🚀）
 
-分别指定 `unet / clip / vae` 三个槽位（每槽支持 `[none]`），委托原生 `UNETLoader` / `CLIPLoader` / `VAELoader` 一次性输出 `MODEL+CLIP+VAE`，支持 GGUF 与 dtype 选择。参考自 ComfyUI-TJ_NODE 的 `model_set_loader`。
+分别指定 `unet / clip / vae` 三个槽位（每槽支持 `[none]`），委托原生 `UNETLoader` / `CLIPLoader` / `VAELoader` 一次性输出 `MODEL+CLIP+VAE`，支持 GGUF 与 dtype 选择。这套组合用 ComfyUI 原生子图也能做到 —— 这个节点胜在少连三根线。
 
 ### 4. Prompt Studio（🎨）
 
@@ -248,8 +248,8 @@ ComfyUI-WindMix/
 │   ├── WindMix_PromptGroups.py             # 🧩 Prompt Groups
 │   ├── Wind_WildcardConcat_Dynamic.py      # 🧩 Wildcard Concat
 │   ├── windmix_font_route.py               # ⏱ 计时胶囊的字体路由（无节点）
-│   ├── wind_efficiency_nodes.py            # 🚀 效率 / DiT 加载采样器（上游改名）
-│   ├── wind_utils.py                       # 上游 tsc_utils 改名
+│   ├── wind_efficiency_nodes.py            # 🚀 效率 / DiT 加载采样器
+│   ├── wind_utils.py                       # 工具函数库：模型/VAE/LoRA 加载与缓存、tensor 转换、日志着色
 │   ├── windmix_lora_nodes.py               # 🎛️ LoRA Stack / Loader
 │   ├── windmix_model_set_loader.py         # 🚀 模型组合加载器
 │   ├── windmix_merge_text.py               # 🎨 合并文本
@@ -259,7 +259,7 @@ ComfyUI-WindMix/
 │   ├── windmix_xy_inputs.py                # 📊 XY 输入: LoRA / UNet / UNet2 / Checkpoint
 │   ├── xy/                                 # XY 子包
 │   │   └── xy_plot_nodes.py                # 📊 XY 图表 + LoRA 图表（老版 XY Input: LoRA / UNet Model 已删除）
-│   └── py/                                 # 上游 helper（bnk_* / smZ_*，保留原 CATEGORY）
+│   └── py/                                 # 底层支撑库：提示词加权编码（不注册节点）
 ├── web/                           # 前端扩展 —— ⚠️ 只有「必须进主页面」的代码放这里
 │   ├── windmix_*.js               # 各节点前端（每个节点模块配套一个 .js）
 │   └── js/
@@ -295,7 +295,7 @@ ComfyUI-WindMix/
 
 ---
 
-## 七、来源与二次开发
+## 七、来源
 
 本插件是「收编」性质的集合：早期多数节点直接移植自下列开源项目，之后**已按自己的用法大量改写**（界面、持久化、路由、参数语义都动过，有的跟上游已经是两个东西），所以下表只用来标注**关键思路 / 代码的出处**，别拿它当"行为与上游一致"的依据。移植部分版权归原作者所有。
 
@@ -304,21 +304,10 @@ ComfyUI-WindMix/
 | [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点、📊 XY Plot 引擎的起点 |
 | ComfyUI-Studio-Suite | 🎨 Prompt Studio（iframe 编辑器 + 节点 + 路由） |
 | [sd-webui-prompt-all-in-one](https://github.com/Physton/sd-webui-prompt-all-in-one)（Physton） | Prompt Studio iframe 的编辑器前端与词库体系 |
-| ComfyUI-CRT-Nodes | 计时胶囊的 DS-Digital 字体注入（原 Fancy Timer 节点） |
 | ComfyUI-ZML-Image | 🎨 合并文本（思路参考，代码自包含） |
 | ComfyUI-FRED-Nodes_v2 | 📦 名称加载器、🧩 Wildcard Concat |
-| ComfyUI-TJ_NODE | 🚀 模型组合加载器的思路 |
 
 移植代码请遵循各上游项目的原始许可；**分发或商用前请自行确认上游许可条款**。
-
-### 二次开发要点
-
-- 节点模块末尾自带 `NODE_CLASS_MAPPINGS` / `NODE_DISPLAY_NAME_MAPPINGS`；`__init__.py` 通过 `NODE_MODULES` 列表循环导入，`nodes/xy/` 作为子包单独导入。**不带节点、只想注册 HTTP 路由的模块也能挂进这个列表**（如 `windmix_font_route`，没有 node mapping 也不会报错）。
-- `WEB_DIRECTORY="./web"` 已在根 `__init__.py` 处理，新文件丢进 `web/` 就自动当扩展加载。
-- 前端统一 `app.registerExtension` + `beforeRegisterNodeDef` 钩子；控件显隐要同时兼容 Nodes 1.0 画布与 Nodes 2.0（Vue）：`widget.hidden` 和 `widget._state.options.hidden` 都要写，只写一个会出现"关掉了但还占位 / 又冒出来"。
-- 节点上的持久化数据走 `required` 段 widget（隐藏可视框、保留序列化）；**别把内部存储口暴露成可连线输入**，否则用户会不小心接错线。
-- **别把非扩展脚本放进 `web/`**：ComfyUI 的 `server.py` 会把 `web/` 下**任何** `.js` 递归 glob 成扩展注入主页面，没有开关可关。旧 Prompt Studio 页面的 jquery / clipboard / `main.entry.js`（约 1.2MB，内含第二份 Vue）住在后端包目录里，只由 `/WM_prompt/web_ui/{path}` 与 `/WM_sd-webui-prompt-all-in-one-js` 两条路由按需服务；它们放进 `web/` 会让每次开页面白解析一遍，还会把全局 `$` 抢进 ComfyUI。
-- **Prompt Studio 是父子 iframe 结构**：改 `postMessage` / `CustomEvent` / `localStorage` 的协议名时，**两侧必须同时改**，漏一侧会静默失效。
 
 ---
 

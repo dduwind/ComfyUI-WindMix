@@ -92,9 +92,6 @@ sys.path.remove(comfy_dir)
 # Append my_dir to sys.path & import files
 sys.path.append(my_dir)
 from .wind_utils import *
-from .py import smZ_cfg_denoiser
-from .py import smZ_rng_source
-from .py import cg_mixed_seed_noise
 from .py import bnk_adv_encode
 sys.path.remove(my_dir)
 
@@ -601,8 +598,6 @@ class Wind_KSampler:
             original_calculation = comfy.samplers.calculate_sigmas
             original_KSampler_SCHEDULERS = comfy.samplers.KSampler.SCHEDULERS
             previous_preview_method = global_preview_method()
-            original_prepare_noise = comfy.sample.prepare_noise
-            original_KSampler = comfy.samplers.KSampler
             original_model_str = str(model)
 
             # monkey patch the sample function
@@ -622,20 +617,6 @@ class Wind_KSampler:
             try:
                 # Change the global preview method (temporarily)
                 set_preview_method(preview_method)
-
-                # ------------------------------------------------------------------------------------------------------
-                # Check if "noise" exists in the script before main sampling has taken place
-                if keys_exist_in_script("noise"):
-                    rng_source, cfg_denoiser, add_seed_noise, m_seed, m_weight = script["noise"]
-                    smZ_rng_source.rng_rand_source(rng_source) # this function monkey patches comfy.sample.prepare_noise
-                    if cfg_denoiser:
-                        comfy.samplers.KSampler = smZ_cfg_denoiser.SDKSampler
-                    if add_seed_noise:
-                        comfy.sample.prepare_noise = cg_mixed_seed_noise.get_mixed_noise_function(comfy.sample.prepare_noise, m_seed, m_weight)
-                    else:
-                        m_seed = m_weight = None
-                else:
-                    rng_source = cfg_denoiser = add_seed_noise = m_seed = m_weight = None
 
                 # ------------------------------------------------------------------------------------------------------
                 # Store run parameters as strings. Load previous stored samples if all parameters match.
@@ -664,7 +645,7 @@ class Wind_KSampler:
                 parameters = [model_identifier] + [seed, steps, cfg, sampler_name, scheduler, positive_hash, negative_hash,
                                                   latent_image_hash, denoise, sampler_type, add_noise, start_at_step,
                                                   end_at_step, return_with_leftover_noise, refiner_model, refiner_positive_hash,
-                                                  refiner_negative_hash, rng_source, cfg_denoiser, add_seed_noise, m_seed, m_weight]
+                                                  refiner_negative_hash]
 
                 # Convert all elements in parameters to strings, except for the hash variable checks
                 parameters = [str(item) if not isinstance(item, type(latent_image_hash)) else item for item in parameters]
@@ -734,8 +715,6 @@ class Wind_KSampler:
             finally:
                 # Restore global changes
                 set_preview_method(previous_preview_method)
-                comfy.samplers.KSampler = original_KSampler
-                comfy.sample.prepare_noise = original_prepare_noise
                 comfy.samplers.calculate_sigmas = original_calculation
                 comfy.samplers.KSampler.SCHEDULERS = original_KSampler_SCHEDULERS
 
