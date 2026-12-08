@@ -3,6 +3,11 @@ import { api } from "../../scripts/api.js";
 
 const saveIconSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>`;
 const checkIconSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+const delIconSVG = `<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"></path></svg>`;
+
+// 缩略图 / 画布上的标号：用数字（第几张），不用 A/B/C。
+// 字母算到第 26 张之后就变成 [ \ ] ^ 这类乱字符，历史上限放开到 100 时会崩。
+const frameLabel = (i) => String(i + 1);
 
 app.registerExtension({
     name: "WM.ImageCompare",
@@ -24,12 +29,14 @@ app.registerExtension({
                 const container = document.createElement("div");
                 container.style.cssText = "display:flex; flex-direction:column; width:100%; height:100%; background:#1a1a1a; overflow:hidden;";
 
-                const imageList = message.bypassed_images || message.images || [];
+                // 历史累积模式：后端返回的是 temp/wm_compare_hist/<批次>/ 里的
+                // 整段历史（含本次），所以这里天然就能"上一张 vs 当前张"。
+                let imageList = (message.bypassed_images || message.images || []).slice();
                 const prefix = message.prefix ? message.prefix[0] : "wm_compare/comparison";
-                if (imageList.length === 0) return;
+                const histBatch = message.batch ? message.batch[0] : "default";
 
-                let imgAIndex = 0;
-                let imgBIndex = Math.min(1, imageList.length - 1);
+                let imgBIndex = Math.max(0, imageList.length - 1);       // 当前这张
+                let imgAIndex = Math.max(0, imageList.length - 2);       // 上一张
                 let isVertical = false;
                 let isDifference = false;
                 let zoom = 1.0;
@@ -38,8 +45,8 @@ app.registerExtension({
                 let thumbSize = 100;
                 let autoFit = true; // Tracks if the image should scale with the node
 
-                const imageUrls = imageList.map(img =>
-                    api.apiURL(`/view?filename=${encodeURIComponent(img.filename)}&type=${img.type}&subfolder=${img.subfolder}`)
+                let imageUrls = imageList.map(img =>
+                    api.apiURL(`/view?filename=${encodeURIComponent(img.filename)}&type=${img.type}&subfolder=${encodeURIComponent(img.subfolder || "")}`)
                 );
 
                 // API Call logic
@@ -50,7 +57,7 @@ app.registerExtension({
                         const response = await api.fetchApi("/wm_compare/save", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ filename: imgObj.filename, prefix: prefix })
+                            body: JSON.stringify({ filename: imgObj.filename, subfolder: imgObj.subfolder || "", prefix: prefix })
                         });
                         if (response.ok) {
                             btnElem.innerHTML = checkIconSVG;
@@ -76,8 +83,50 @@ app.registerExtension({
                 const filmstripInner = document.createElement("div");
                 filmstripInner.style.cssText = "display:flex; gap:8px; justify-content:center; width:max-content; min-width:100%; margin:0 auto;";
 
+                // 删掉历史里的一张：先让后端真删 temp 文件，再就地更新列表与选中态。
+                // 后端没删成也照样从界面移除 —— 下次执行会按目录重新同步。
+                const deleteFrame = async (i) => {
+                    const img = imageList[i];
+                    const wasA = (i === imgAIndex), wasB = (i === imgBIndex);
+                    try {
+                        await api.fetchApi("/wm_compare/hist/delete", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ batch: histBatch, filename: img.filename })
+                        });
+                    } catch (e) { /* ignore */ }
+                    imageList.splice(i, 1);
+                    imageUrls.splice(i, 1);
+                    const n = imageList.length;
+                    if (n === 0) {
+                        imgAIndex = imgBIndex = 0;
+                        imgA.src = ""; imgB.src = "";
+                        ctx.clearRect(0, 0, canvas.width, canvas.height);
+                        renderFilmstrip();
+                        return;
+                    }
+                    if (wasB) {                        // 删的是当前张 → 退回末尾两张
+                        imgBIndex = n - 1;
+                        imgAIndex = Math.max(0, n - 2);
+                    } else {                           // 删的是别的 → 索引左移，正在看的不跳
+                        if (imgAIndex > i) imgAIndex--;
+                        if (imgBIndex > i) imgBIndex--;
+                        if (wasA) imgAIndex = Math.max(0, imgBIndex - 1);
+                        if (imgAIndex === imgBIndex && n > 1) imgAIndex = Math.max(0, imgBIndex - 1);
+                    }
+                    renderFilmstrip();
+                    updateImages();
+                };
+
                 const renderFilmstrip = () => {
                     filmstripInner.innerHTML = "";
+                    if (imageList.length === 0) {
+                        const empty = document.createElement("div");
+                        empty.textContent = "暂无历史图 — 出图后会重新累积";
+                        empty.style.cssText = "padding:14px 18px; color:#888; font-size:12px;";
+                        filmstripInner.appendChild(empty);
+                        return;
+                    }
                     imageUrls.forEach((url, i) => {
                         const wrapper = document.createElement("div");
                         const borderColor = (i === imgBIndex) ? "#5555ff" : (i === imgAIndex ? "#ff5555" : "#444");
@@ -94,16 +143,30 @@ app.registerExtension({
                         bottomBar.style.cssText = "display:flex; justify-content:space-between; align-items:center; background:#222; padding:2px 4px;";
 
                         const label = document.createElement("div");
-                        label.textContent = String.fromCharCode(65 + i);
+                        label.textContent = frameLabel(i);
+                        label.title = `第 ${frameLabel(i)} 张`;
                         label.style.cssText = "font-size:11px; color:#ccc; font-weight:bold;";
 
                         const saveBtn = document.createElement("button");
                         saveBtn.innerHTML = saveIconSVG;
+                        saveBtn.title = "存到 output（按上面的文件名前缀）";
                         saveBtn.style.cssText = "background:#444; color:white; border:none; border-radius:3px; padding:3px 6px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition: background 0.2s;";
                         saveBtn.onclick = (e) => { e.stopPropagation(); saveToOutput(imageList[i], saveBtn); };
 
+                        // × 只删 temp 里的历史缓存，不动 output，也不影响已保存的图
+                        const delBtn = document.createElement("button");
+                        delBtn.innerHTML = delIconSVG;
+                        delBtn.title = "从历史里删掉这张（只删 temp 缓存，不影响 output）";
+                        delBtn.style.cssText = "background:#442222; color:#e88; border:none; border-radius:3px; padding:3px 4px; cursor:pointer; display:flex; align-items:center; justify-content:center; transition: background 0.2s;";
+                        delBtn.onclick = (e) => { e.stopPropagation(); deleteFrame(i); };
+
+                        const tools = document.createElement("div");
+                        tools.style.cssText = "display:flex; gap:3px;";
+                        tools.appendChild(saveBtn);
+                        tools.appendChild(delBtn);
+
                         bottomBar.appendChild(label);
-                        bottomBar.appendChild(saveBtn);
+                        bottomBar.appendChild(tools);
                         wrapper.appendChild(img);
                         wrapper.appendChild(bottomBar);
                         filmstripInner.appendChild(wrapper);
@@ -198,7 +261,7 @@ app.registerExtension({
 
                         ctx.font = "bold 20px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
                         ctx.lineWidth = 3; ctx.strokeStyle = "black"; ctx.fillStyle = "white";
-                        const labelA = String.fromCharCode(65 + imgAIndex); const labelB = String.fromCharCode(65 + imgBIndex);
+                        const labelA = frameLabel(imgAIndex); const labelB = frameLabel(imgBIndex);
 
                         const padX = 25; const padY = 20;
 
@@ -272,8 +335,8 @@ app.registerExtension({
                 const btn = (txt, fn) => {
                     const b = document.createElement("button"); b.textContent = txt;
                     b.style.cssText = "flex:1; padding:8px; font-size:12px; font-weight:bold; cursor:pointer; background:#444; color:white; border:none; border-radius:3px; transition: background 0.2s;";
-                    b.onmouseover = () => b.style.background = "#555";
-                    b.onmouseout = () => { if (b.textContent !== "Saved All!") b.style.background = "#444"; }
+                    b.onmouseover = () => { if (!b.dataset.armed) b.style.background = "#555"; }
+                    b.onmouseout = () => { if (b.textContent !== "Saved All!" && !b.dataset.armed) b.style.background = "#444"; }
                     b.onclick = fn; return b;
                 };
 
@@ -290,6 +353,43 @@ app.registerExtension({
                     setTimeout(() => { saveAllBtn.textContent = "Save All"; saveAllBtn.style.background = "#444"; }, 2000);
                 });
                 footer.appendChild(saveAllBtn);
+
+                // 清空整段历史：第一下只是"上膛"变 Sure?，3 秒内再点一下才真清，
+                // 避免手滑把攒了半天的对比全删掉。
+                const clearBtn = btn("Clear Hist", async () => {
+                    if (!clearBtn.dataset.armed) {
+                        clearBtn.dataset.armed = "1";
+                        clearBtn.textContent = "Sure?";
+                        clearBtn.style.background = "#a33";
+                        setTimeout(() => {
+                            if (clearBtn.dataset.armed) {
+                                delete clearBtn.dataset.armed;
+                                clearBtn.textContent = "Clear Hist";
+                                clearBtn.style.background = "#444";
+                            }
+                        }, 3000);
+                        return;
+                    }
+                    delete clearBtn.dataset.armed;
+                    clearBtn.textContent = "Clearing...";
+                    try {
+                        await api.fetchApi("/wm_compare/hist/clear", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ batch: histBatch })
+                        });
+                    } catch (e) { /* ignore */ }
+                    imageList.length = 0;
+                    imageUrls.length = 0;
+                    imgAIndex = imgBIndex = 0;
+                    imgA.src = ""; imgB.src = "";
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    renderFilmstrip();
+                    clearBtn.textContent = "Cleared";
+                    clearBtn.style.background = "#3574f0";
+                    setTimeout(() => { clearBtn.textContent = "Clear Hist"; clearBtn.style.background = "#444"; }, 1500);
+                });
+                footer.appendChild(clearBtn);
 
                 container.appendChild(footer);
 

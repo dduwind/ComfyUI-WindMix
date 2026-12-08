@@ -114,14 +114,25 @@ function injectStyle() {
    resize:both 给整个弹窗 → 右下角一个把手就能把弹窗和内容框一起拉大，
    内容框 width:100% + flex:1 跟着长，尺寸写进 localStorage 下次沿用。 */
 .wm2-pedit { width:640px; max-width:96vw; max-height:94vh; resize:both; overflow:auto; }
-.wm2-pedit .sub { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--wm-lo-dim); font-style:italic; }
+.wm2-pedit .sub { display:flex; align-items:center; gap:8px; flex-wrap:wrap; row-gap:6px;
+  font-size:11px; color:var(--wm-lo-dim); font-style:italic; }
 .wm2-pedit .sub .sp { flex:1; min-width:0; }
-/* 字号三挡：提示语后面紧跟，选中的那挡填紫（和书签/参数色一致） */
-.wm2-pedit .fs { display:flex; align-items:center; gap:4px; flex:none; font-style:normal; }
+/* 字号三挡：提示语后面紧跟，选中的那挡填紫（和书签/参数色一致）。
+   margin-left:auto 让整组贴右；提示语太长时（sub 允许 wrap）这组会掉到第二行，
+   不会把提示语挤成竖条。 */
+.wm2-pedit .fs { display:flex; align-items:center; gap:4px; flex:none; margin-left:auto; font-style:normal; }
 .wm2-pedit .fs button { width:26px; height:20px; padding:0; border-radius:5px; cursor:pointer; font-family:inherit;
   border:1px solid var(--wm-lo-line2); background:var(--wm-lo-field); color:var(--wm-lo-dim); font-size:11px; }
 .wm2-pedit .fs button:hover { color:var(--wm-lo-accent); border-color:var(--wm-lo-accent); }
 .wm2-pedit .fs button.on { color:var(--wm-lo-param); border-color:var(--wm-lo-param); background:var(--wm-lo-accent-soft); }
+/* 复制 / 粘贴：图标 + 文字的长按钮，另起一组和字号三挡拉开距离（原来纯图标太不显眼）。
+   成功短暂变参数色；读剪贴板失败变警示色（--wm-lo-warn）。 */
+.wm2-pedit .fs .fstools { display:flex; align-items:center; gap:5px; margin-left:10px; }
+.wm2-pedit .fs .fstools button { width:auto; height:20px; padding:0 9px 0 7px; gap:5px;
+  display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
+.wm2-pedit .fs .fstools button svg { width:12px; height:12px; flex:none; }
+.wm2-pedit .fs .fstools button.ok { color:var(--wm-lo-param); border-color:var(--wm-lo-param); background:var(--wm-lo-accent-soft); }
+.wm2-pedit .fs .fstools button.no { color:var(--wm-lo-warn); border-color:var(--wm-lo-warn); }
 .wm2-pedit textarea { flex:1 1 auto; width:100%; min-height:130px; box-sizing:border-box; resize:none;
   background:var(--wm-lo-field); border:1px solid var(--wm-lo-line2); border-radius:8px; color:var(--wm-lo-fg);
   font-size:13px; padding:10px; font-family:inherit; line-height:1.55; outline:none; }
@@ -164,6 +175,9 @@ html.dark-theme .wm2-ac-scope .prompt-studio-autocomplete-pill { background:rgba
 // 书签图标（线条 + currentColor，和 IC 里那几个同风格）
 const BK_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>`;
 const DEL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M9 7V5h6v2M7 7l1 13h8l1-13"/></svg>`;
+// 复制：两个叠放的圆角方块（国际通用 copy 图标，与 Lucide 同款）
+const COPY_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>`;
+const PASTE_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11v6"/><path d="m9 14 3 3 3-3"/></svg>`;
 
 //==============================================================================
 // 数据读写
@@ -1121,6 +1135,96 @@ function openEditModal(node, entry, txtEl) {
         fsBtns[k] = b;
         fsBar.append(b);
     });
+
+    // 复制 / 粘贴：排在字号三挡右边，且单独成组（margin-left 拉开距离）。
+    // 都是「图标 + 文字」的长按钮 —— 纯图标一眼看不出是干嘛的。
+    const tools = document.createElement("span");
+    tools.className = "fstools";
+
+    // 按钮反馈：success 变参数色、失败变警示色，1.2 秒后回常态（标题文字同步换）
+    const makeTool = (svg, text, title) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.innerHTML = svg + `<span>${text}</span>`;
+        b.title = title;
+        b.__baseTitle = title;
+        let timer = 0;
+        b.__flash = (cls, msg) => {
+            b.classList.remove("ok", "no");
+            if (cls) b.classList.add(cls);
+            b.title = msg;
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                b.classList.remove("ok", "no");
+                b.title = b.__baseTitle;
+            }, 1200);
+        };
+        return b;
+    };
+
+    // 复制：把内容框当前全文（含还没保存的改动）拷到剪贴板
+    const cpBtn = makeTool(COPY_SVG, "复制", "复制全部文字到剪贴板");
+    cpBtn.addEventListener("click", async () => {
+        const text = ta.value || "";
+        if (!text) {
+            cpBtn.__flash("no", "内容为空，没有可复制的文字");
+            return;
+        }
+        // 降级分支会把焦点挪走，先记住光标位置，回来时原样还给用户
+        const selS = ta.selectionStart, selE = ta.selectionEnd;
+        let ok = false;
+        try {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+        } catch (e) {
+            // 非安全上下文 / 剪贴板权限被拒：退回临时 textarea + execCommand
+            try {
+                const tmp = document.createElement("textarea");
+                tmp.value = text;
+                tmp.style.cssText = "position:fixed;left:-9999px;top:0;opacity:0";
+                document.body.append(tmp);
+                tmp.select();
+                ok = document.execCommand("copy");
+                tmp.remove();
+            } catch (e2) { ok = false; }
+            ta.focus();
+            try { ta.setSelectionRange(selS, selE); } catch (e3) {}
+        }
+        cpBtn.__flash(ok ? "ok" : "no", ok ? `已复制 ${text.length} 字` : "复制失败，请手动选中后 Ctrl+C");
+    });
+
+    // 粘贴：把剪贴板文字插到光标处（有选区就替换选区），其余内容一个字不动。
+    // 浏览器读剪贴板可能被拒（权限 / 非安全上下文），这时退回提示用户自己 Ctrl+V。
+    const pstBtn = makeTool(PASTE_SVG, "粘贴", "把剪贴板文字插入到光标处");
+    pstBtn.addEventListener("click", async () => {
+        let txt = null;
+        try {
+            txt = await navigator.clipboard.readText();
+        } catch (e) { txt = null; }
+        if (txt === null) {
+            ta.focus();
+            pstBtn.__flash("no", "读不到剪贴板，请直接 Ctrl+V 粘贴");
+            return;
+        }
+        if (!txt) {
+            ta.focus();
+            pstBtn.__flash("no", "剪贴板是空的，没有可粘贴的内容");
+            return;
+        }
+        const s = Number.isInteger(ta.selectionStart) ? ta.selectionStart : ta.value.length;
+        const e2 = Number.isInteger(ta.selectionEnd) ? ta.selectionEnd : s;
+        ta.value = ta.value.slice(0, s) + txt + ta.value.slice(e2);
+        const pos = s + txt.length;
+        ta.focus();
+        try { ta.setSelectionRange(pos, pos); } catch (e3) {}
+        // 内容被程序改过，补一个 input 事件（补全靠键盘事件触发，这里只是保持状态一致）
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        pstBtn.__flash("ok", `已粘贴 ${txt.length} 字`);
+    });
+
+    tools.append(cpBtn, pstBtn);
+    fsBar.append(tools);
+
     sub.append(fsBar);
     fsApply();
 
