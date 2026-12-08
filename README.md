@@ -10,7 +10,7 @@
 
 ### 2. XY 工作流 —— LoRA / diffusion_models 直观对比
 
-面向 Anima / Z-Image / Krea-2 的 XY 测试工作流，用于批量测试 **LoRA** 与 **diffusion_models** 的不同组合。XY 结果可直接接入 `🧩 图像对比`，多张结果并排展示，效果差异一眼就能看出。
+面向 Anima / Z-Image / Krea-2 的 XY 测试工作流，用于批量测试 **LoRA** 与 **diffusion_models** 的不同组合。XY 结果可直接接入 `🧩 图像对比`，多张结果并排展示，效果差异一眼就能看出；跑完一整轮 XY，每张都会累积进对比节点的历史，任挑两张都能对着看。
 
 `📊 XY 输入: LoRA` 每一行 LoRA 都带一个 **tag 输入框**：选中 LoRA 时**自动填入触发词**，读的是 **LoRA Manager 的 metadata** —— 即 LoRA Manager 为每个 LoRA 生成的同名 `<LoRA名>.metadata.json`（取其 `civitai.trainedWords`），本插件不联网、只读这份文件。出图时该 tag **自动拼进正向提示词**，换轴对比不用再手工改提示词，每格都自带对应 LoRA 的触发词。
 
@@ -36,6 +36,11 @@
 - **配方持久化**：整张表存在隐藏 `lora_data` JSON 里，随工作流一起保存，整组关闭即跳过。
 
 配套 `🎛️ LoRA Loader (Model Only)` 仅把这套 LoRA 打到 `MODEL`（不动 CLIP），`📊 XY 输入: LoRA` 也复用同一套界面做换轴对比。
+
+### 5. 图像对比 —— 出图对比 + 跨执行历史
+
+`🧩 图像对比` 用来比"这张 vs 那张"：两块输入口（可选第二路），滑块分割 / 差值模式 / 缩放平移看差异。
+最有用的地方是**跨执行累积** —— 每次出图都会自动存进 `temp` 历史，**默认就把上一张拿来跟这一张比**，改提示词、换参数、跑 XY 都不用再手动拼图；攒到 `history_max`（默认 20 张）从最旧的开始丢，看够了点 `Clear Hist` 清掉。详细规则见「三、模块说明 → 7. 杂项」里的小节。
 
 ---
 
@@ -111,7 +116,7 @@ ComfyUI/
 | 🧩 杂项 | 🧩 Prompt Groups | `WindMix_PromptGroups` | 按分隔行切组、批量输出提示词 |
 | 🧩 杂项 | 🧩 Wildcard Concat (Dynamic) | `Wind_WildcardConcat_Dynamic` | 动态通配符拼接（含 `/wildmix/` 路由） |
 | 🧩 杂项 | 🧩 分辨率 | `WindMix_Resolution` | 常用分辨率预设 |
-| 🧩 杂项 | 🧩 图像对比 | `WM Image Compare` | 图像对比节点（保存对比结果，`/wm_compare/save`） |
+| 🧩 杂项 | 🧩 图像对比 | `WM Image Compare` | 出图对比：双路输入 + 跨执行历史累积（上一张 vs 当前张），单张/整批存到 output |
 
 ---
 
@@ -176,7 +181,30 @@ ComfyUI/
 - **🧩 Wildcard Concat (Dynamic)**：动态通配符拼接，含 `/wildmix/` 路由与 `wildcards/` 词库。
 - **🧩 Fancy Timer Node**：定时 / 延时触发。
 - **🧩 分辨率**：常用分辨率预设。
-- **🧩 图像对比**：图像对比结果保存。
+- **🧩 图像对比**：把出图结果摆在一起看差异。详见下方独立小节。
+
+#### 🧩 图像对比 · 用法与行为
+
+**两个输入口**：`images`（必接，接采样器的 `IMAGE`）+ `image_b`（可选，接第二个来源，比如另一个 `LoadImage`）。
+两路同时接时，若尺寸不一致，会把 B **等比缩放 + 居中裁切**到 A 的尺寸再拼成一批，所以两个不同分辨率的图也能直接比。
+看差异有三种方式：滑块分割（左右/上下可切）、`Toggle Diff` 差值模式、以及手动缩放平移。
+
+**跨执行历史累积**（这节点的关键行为）：
+- 每次执行都把这次出的图**追加**到 `temp/wm_compare_hist/`，前端显示的是**整段历史**，默认选「上一张」作 A、「当前张」作 B ——
+  `出图 → 改提示词 → 再出图`，切过去就是自动对比，不用另存也不用另接节点。
+- **计数单位是「张」，不是「次运行」**：一次 XY 跑 9 组，历史里就多 9 格；`batch_size=4` 一次执行就多 4 格。
+- 图为 PNG，文件名形如 `00007_153012_0.png`（序号_时刻_批内第几张），排在最前面的就是最旧的。
+- **存 temp，重启即清空**：ComfyUI 启动/退出会清掉整个 `temp`，这批图就是"看完就丢"的缓存，不占 `output` 空间。
+- **上限 `history_max`**：默认 **20**，可调 1–100；超了从最旧的那张开始删，防止缓存无限长大。
+
+**清理与保存**：
+- `×`（每张缩略图右下角）：只从历史里删这一张，不动 `output` 里已保存的图。
+- `Clear Hist`（底部）：清空整段历史，**要点两下** —— 第一下变红色 `Sure?` 表示已上膛，3 秒内再点才真删。
+- `💾`（单张）/ `Save All`（全部）：按 `filename_prefix`（默认 `wm_compare/comparison`）写进 `output/`，
+  文件名形如 `output/wm_compare/comparison_00001_.png`。存的是历史里那张 PNG 的副本，历史缓存本身不受影响。
+
+**界面**：缩略图大小用底部滑块调（60–800px，`Ctrl+滚轮` 也行）；`Reset View` 回到自适应大小，
+`Flip Axis` 切横/竖分割，`Toggle Diff` 切差值模式；缩略图左下角标号是第几张（数字，超过 26 张也不会乱码）。
 
 ---
 
@@ -201,7 +229,9 @@ ComfyUI/
 | GET | `/windmix/font/{filename}` | 🧩 Fancy Timer Node |
 | GET | `/wildmix/wildcards/files` | 🧩 Wildcard Concat (Dynamic) |
 | GET | `/wildmix/wildcards/lines` | 🧩 Wildcard Concat (Dynamic) |
-| POST | `/wm_compare/save` | 🧩 图像对比 |
+| POST | `/wm_compare/save` | 🧩 图像对比（历史图另存到 output，支持 `subfolder`） |
+| POST | `/wm_compare/hist/delete` | 🧩 图像对比（删历史里的一张） |
+| POST | `/wm_compare/hist/clear` | 🧩 图像对比（清空历史） |
 
 
 

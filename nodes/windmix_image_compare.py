@@ -74,7 +74,7 @@ class WMImageCompare:
                 # 历史累积：每次执行把图追加到 temp/wm_compare_hist/default/。
                 # 计数单位是"张"，不是"次运行" —— batch 里有几张就存几张。
                 # 上限保护：超了从最旧的开始删，避免 temp 无限长大。
-                "history_max": ("INT", {"default": 10, "min": 1, "max": 100, "step": 1}),
+                "history_max": ("INT", {"default": 20, "min": 1, "max": 100, "step": 1}),
             },
             "optional": {
                 # 可选第二路：接到这里就能把两个独立来源的图（如两个 LoadImage）
@@ -90,7 +90,7 @@ class WMImageCompare:
     CATEGORY = "⚡ WindMix/🧩 杂项"
 
     def compare_images_preview(self, images, filename_prefix="wm_compare/comparison",
-                               history_max=10, image_b=None, prompt=None,
+                               history_max=20, image_b=None, prompt=None,
                                extra_pnginfo=None):
         # 可选第二路输入：两路尺寸不同时，把 B 等比缩放并居中裁切到 A 的尺寸，
         # 否则 torch.cat 会因 H/W 不一致直接报错。
@@ -117,7 +117,7 @@ class WMImageCompare:
         try:
             limit = max(1, min(100, int(history_max)))
         except (TypeError, ValueError):
-            limit = 10
+            limit = 20
         files = _hist_files(folder)
         if len(files) > limit:
             for old in files[: len(files) - limit]:
