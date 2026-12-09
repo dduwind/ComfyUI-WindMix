@@ -4,8 +4,9 @@
 // 底距几何引擎），DOM 一律 wm2-* 类，节点尺寸字段沿用 node.__wm2*（引擎按这套名字读缓存）。
 //
 // 与 LoRA 卡片的差异（也就是本节点自己的功能）：
-//   · 工具栏摆 新建文件夹 / 分隔符 / 名称宽 / 随机选择 / 数量 —— 后两个框和旧版一样直接摆在
-//     外面改数值，框里只显示内容本身（不写「分隔符」「名称宽」几个字），叫什么靠 title 提示。
+//   · 工具栏摆 新建文件夹 / 分隔符 / 名称宽 / 批量模式 / 随机 ×条数 —— 框里只显示内容本身
+//     （不写「分隔符」「名称宽」几个字），叫什么靠 title 提示；随机把抽几条并进同一个框，
+//     不再单独立「数量」那个框（工具栏在 400px 最窄处摆不下）。
 //   · 每行行尾是「书签」按钮，三态：灰空心=没存过；紫实心=存过且一致；紫实心+橙点=本地又改了。
 //     判定靠条目上绑的 presetId（库里那条的 id）+ 内容比对，预设换目录/改名都不会认错。
 //     名称也算身份：行上改了名称就退回灰空心，点书签另存一份新的，不覆盖库里那条；
@@ -13,11 +14,11 @@
 //   · 点内容弹出的编辑弹窗：只编辑内容（名称在行上改），整窗右下角可拖大小，尺寸记住下次用。
 //   · 预设管理器的「发送 / 发送选中 / 发送整个目录」会把库里的 id 一起送进来，落到节点即绑定。
 //
-// 数据契约（隐藏 preset_text_data 控件，ComfyUI 自动序列化；后端只读 items/entries/enabled/
-// content/separator/randomEnabled/randomCount，多出来的 presetId/presetHash 对后端是惰性字段）：
+// 数据契约（隐藏 preset_text_data 控件，ComfyUI 自动序列化；后端读 items/entries/enabled/
+// content/separator/randomEnabled/randomCount/batchEnabled，多出来的 presetId/presetHash 对后端是惰性字段）：
 //   { items:[{kind:"entry",id,enabled,title,content,presetId,presetHash}
 //           | {kind:"folder",id,name,enabled,collapsed,entries:[…同上]}],
-//     separator, randomEnabled, randomCount, nameWidth }
+//     separator, randomEnabled, randomCount, nameWidth, batchEnabled }
 import { app } from "../../scripts/app.js";
 // 自动补全：复用 prompt_studio 自带的 TextAreaAutoComplete 引擎，
 // 词库加载 + 挂载封装在 windmix_preset_ac.js（预设文本节点与预设管理器共用同一份缓存）
@@ -58,17 +59,27 @@ function injectStyle() {
 .wm2-tbar .fbtn.on { background:var(--wm-lo-accent-soft); border-color:var(--wm-lo-param); }
 .wm2-tbar .chk { display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 9px 0 8px; cursor:pointer;
   background:var(--wm-lo-field); border:1px solid var(--wm-lo-line2); border-radius:7px; color:var(--wm-lo-fg); }
+/* 「批量模式」这枚负责吃掉行宽：节点拉宽时富余留在它左边（名称宽 ↔ 批量模式之间），
+   收窄到摆满时 auto 归零，间距退回工具栏统一的 5px。
+   以前用的是一个 flex:1 的空 .gap 占位——它归零后仍会被两侧的 flex gap 顶开，
+   实际间距变成 10px，比别的控件宽。 */
+.wm2-tbar .chk.batch { margin-left:auto; }
 
 /* 工具栏字段：框里只有内容，名字写在 title 和空框的 placeholder 上。
-   少掉两个标签反而比旧版更省宽度，400px 最小宽度下六个控件占 ~306px（可用 370）。 */
+   随机那条的数量也并进勾选框里了（用 × 前缀代替「数量」两个字）——工具栏要腾出
+   「批量模式」的位置，400px 最小宽度下两件套合成一件，能少掉一份 padding + 一圈描边。 */
 .wm2-tbar .fld { display:inline-flex; align-items:center; gap:4px; height:28px; padding:0 6px; flex:none;
   background:var(--wm-lo-field); border:1px solid var(--wm-lo-line2); border-radius:7px; color:var(--wm-lo-fg); }
 .wm2-tbar .fld:focus-within { border-color:var(--wm-lo-accent);
   box-shadow:0 0 0 2px var(--wm-lo-accent-soft); }
-.wm2-tbar .fld .k { color:var(--wm-lo-dim); font-size:10.5px; white-space:nowrap; }
-.wm2-tbar .fld input { background:none; border:none; outline:none; color:var(--wm-lo-fg);
+.wm2-tbar .chk:focus-within { border-color:var(--wm-lo-accent);
+  box-shadow:0 0 0 2px var(--wm-lo-accent-soft); }
+.wm2-tbar .fld .k, .wm2-tbar .chk .k { color:var(--wm-lo-dim); font-size:10.5px; white-space:nowrap; }
+.wm2-tbar .chk .rc { display:inline-flex; align-items:center; gap:3px; }
+.wm2-tbar .fld input, .wm2-tbar .chk input { background:none; border:none; outline:none; color:var(--wm-lo-fg);
   font-size:11.5px; font-family:inherit; width:100%; min-width:0; }
-.wm2-tbar .fld input::placeholder { color:var(--wm-lo-dim); opacity:.75; font-style:italic; }
+.wm2-tbar .chk input { cursor:text; }
+.wm2-tbar .fld input::placeholder, .wm2-tbar .chk input::placeholder { color:var(--wm-lo-dim); opacity:.75; font-style:italic; }
 .wm2-tbar .sep input { width:52px; }
 .wm2-tbar .nw input { width:40px; text-align:center; }
 .wm2-tbar .rc input { width:25px; text-align:center; }
@@ -258,6 +269,8 @@ function normalizeData(data) {
     out.separator = typeof data.separator === "string" ? data.separator : ",\\n---\\n";
     out.randomEnabled = !!data.randomEnabled;
     out.randomCount = typeof data.randomCount === "number" ? data.randomCount : 1;
+    // 批量模式：后端 text 口是否按行拆批（默认关，老存档行为不变）
+    out.batchEnabled = !!data.batchEnabled;
     out.nameWidth = typeof data.nameWidth === "number" ? data.nameWidth : NAME_W_DEF;
     return out;
 }
@@ -281,7 +294,7 @@ function saveData(node) {
 // 载入新数据但保持 __stData 的对象身份。
 // buildUI 只建一次，工具栏各输入框的事件闭包持的就是当时那个 __stData 引用；
 // 而 ComfyUI 载入工作流一定是「先 onNodeCreated 建界面，再 onConfigure 灌数据」，
-// 若这里换成新对象，工具栏那些改动（新增文本框、分隔符、名称宽、随机选择）就全写进
+// 若这里换成新对象，工具栏那些改动（新增文本框、分隔符、名称宽、批量模式、随机）就全写进
 // 被丢弃的旧对象里，表现为「重载过的节点改不动、改完也不落盘」。
 function applyData(node, parsed) {
     if (!parsed || typeof parsed !== "object") return;
@@ -1303,6 +1316,7 @@ function syncToolbar(node) {
     if (node.__stNwIn) node.__stNwIn.value = String(d.nameWidth || NAME_W_DEF);
     if (node.__stRcIn) node.__stRcIn.value = String(d.randomCount || 1);
     if (node.__stRndTgl) node.__stRndTgl.classList.toggle("on", !!d.randomEnabled);
+    if (node.__stBatchTgl) node.__stBatchTgl.classList.toggle("on", !!d.batchEnabled);
 }
 
 function buildUI(node) {
@@ -1376,20 +1390,62 @@ function buildUI(node) {
     node.__stNwIn = nwIn;
     bar.append(sepFld, nwFld);
 
-    bar.append(Object.assign(document.createElement("span"), { className: "gap" }));
+    // 3a) 批量模式：只决定后端 text 口吐「整串一批」还是「一行一批」，不改列表行的渲染
+    //     （所以这里不像 setRnd 那样要重绘列表）。
+    //     状态写进 preset_text_data.batchEnabled → 随工作流存档，刷新/重载后还记得。
+    const batchChk = document.createElement("span");
+    batchChk.className = "chk batch";
+    const batchTgl = makeToggle(!!data.batchEnabled, () => setBatch(!data.batchEnabled),
+        "批量模式：勾上后 text 口按行拆批，一个启用的文本行出一张；不勾则整串算一批",
+        () => data.batchEnabled);
+    node.__stBatchTgl = batchTgl;
+    const batchTxt = document.createElement("span");
+    batchTxt.textContent = "批量模式";
+    batchChk.append(batchTgl, batchTxt);
+    batchChk.addEventListener("click", (e) => {
+        if (e.target === batchTgl) return;   // 方框自己已经处理过了
+        setBatch(!data.batchEnabled);
+    });
+    function setBatch(v) {
+        data.batchEnabled = !!v;
+        batchTgl.classList.toggle("on", !!v);
+        saveData(node);
+    }
+    bar.append(batchChk);
 
-    // 3) 随机选择：方框和整条都能点，统一走 setRnd —— 它是唯一会写回勾选状态的地方，
+    // 3) 随机：方框和整条都能点，统一走 setRnd —— 它是唯一会写回勾选状态的地方，
     //    否则「点了但 √ 不上」（列表重绘不碰工具栏）。
+    //    抽几条的数字并进这个方框里，「数量」两个字换成 × 前缀，含义写在 title 悬浮说明。
+    //    常驻显示（不随勾选隐藏），否则点一下随机会让整排控件跟着左右抖。
     const chk = document.createElement("span");
     chk.className = "chk";
     const rndTgl = makeToggle(!!data.randomEnabled, () => setRnd(!data.randomEnabled),
         "随机从启用的文本里抽几条输出", () => data.randomEnabled);
     node.__stRndTgl = rndTgl;
     const chkTxt = document.createElement("span");
-    chkTxt.textContent = "随机选择";
-    chk.append(rndTgl, chkTxt);
+    chkTxt.textContent = "随机";
+    const rc = document.createElement("span");
+    rc.className = "rc";
+    const rcK = document.createElement("span");
+    rcK.className = "k";
+    rcK.textContent = "×";
+    rcK.title = "随机抽取的条数";
+    const rcIn = document.createElement("input");
+    rcIn.type = "number";
+    rcIn.min = "1";
+    rcIn.value = String(data.randomCount || 1);
+    rcIn.title = "随机抽取的条数";
+    rcIn.addEventListener("input", () => {
+        const v = parseInt(rcIn.value, 10);
+        data.randomCount = isNaN(v) ? 1 : Math.max(1, v);
+        saveData(node);
+    });
+    node.__stRcIn = rcIn;
+    rc.append(rcK, rcIn);
+    chk.append(rndTgl, chkTxt, rc);
     chk.addEventListener("click", (e) => {
-        if (e.target === rndTgl) return;      // 方框自己已经处理过了
+        // 方框自己、以及框内那个数字输入都另有处理，别顺手把随机给切了
+        if (e.target === rndTgl || e.target === rcIn) return;
         setRnd(!data.randomEnabled);
     });
     function setRnd(v) {
@@ -1399,25 +1455,6 @@ function buildUI(node) {
         renderList(node, true);
     }
     bar.append(chk);
-
-    const rc = document.createElement("span");
-    rc.className = "fld rc";
-    const rcK = document.createElement("span");
-    rcK.className = "k";
-    rcK.textContent = "数量";
-    const rcIn = document.createElement("input");
-    rcIn.type = "number";
-    rcIn.min = "1";
-    rcIn.value = String(data.randomCount || 1);
-    rcIn.title = "随机选择时抽几条";
-    rcIn.addEventListener("input", () => {
-        const v = parseInt(rcIn.value, 10);
-        data.randomCount = isNaN(v) ? 1 : Math.max(1, v);
-        saveData(node);
-    });
-    rc.append(rcK, rcIn);
-    node.__stRcIn = rcIn;
-    bar.append(rc);
     c.append(bar);
 
     // 4) 列表：固定高度 + 内部滚动（节点高度与条目数解耦的关键）

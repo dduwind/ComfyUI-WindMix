@@ -6,13 +6,24 @@
 #     目录由用户自建，预设可带预览图并压图落盘到插件目录。
 #   * 全部数据通过隐藏控件 preset_text_data(JSON) 在前后端之间传递。
 #
+# 输出口只有一个 text，它是 list 输出口（参考「合并文本」「Prompt Groups」那套 list 展开约定）：
+#   未开「批量模式」—— 吐单元素列表 [整串]。ComfyUI 对接普通输入口时会把长度 1 的列表拆回标量，
+#                        下游照常跑一次，出图和以前一模一样。
+#   开启「批量模式」—— 吐 [第1行, 第2行, ...]，由 ComfyUI 官方 list 机制展开，一个启用的文本行一张。
+#                        随机抽 N 条时正好 N 批。
+#                        「可选输入」若接的是另一个开了批量的预设文本，它吐的那几条排在本节点各行
+#                        之前、各自独立成批（P1、P2、Q1、Q2、Q3），不做乘积式的重复。
+#   全空兜底 —— 列表至少留一个元素（[""]），否则下游按 list 展开会执行 0 次，表现为「点了队列没出图」。
+# 开关状态写在 preset_text_data 的 batchEnabled 字段里（由前端 DOM 界面维护），随工作流一起存档。
+#
 # 隐藏控件数据结构（v2：支持节点内文件夹）：
 # {
 #   "folders": [ {"id": str, "name": str, "entries": [ {"id","enabled","title","content"}, ... ]}, ... ],
 #   "rootEntries": [ {"id": str, "enabled": bool, "title": str, "content": str}, ... ],
 #   "separator": ",\\n---\\n",
 #   "randomEnabled": false,
-#   "randomCount": 1
+#   "randomCount": 1,
+#   "batchEnabled": false
 # }
 # 文件夹仅用于前端组织，输出时 rootEntries 与所有文件夹内的启用行都参与拼接。
 # （execute 同时兼容旧结构：直接 {"entries": [...]}。）
@@ -21,8 +32,17 @@ import json
 import random
 
 
+def _scalar(v, default=None):
+    """INPUT_IS_LIST=True 之后，框架把本节点的每个入参都包成列表送进来，这里拆回标量。
+    「可选输入」不走这个函数——它要的就是上游那一整个批次列表。"""
+    if isinstance(v, (list, tuple)):
+        return v[0] if v else default
+    return v
+
+
 class WindMixPresetText:
-    """⚡ 预设文本：可增删/拖拽/启停的多个文本行，按分隔符拼接成一个字符串。"""
+    """⚡ 预设文本：可增删/拖拽/启停的多个文本行，按分隔符拼接成一个字符串。
+    开「批量模式」后同一个 text 口改吐按行的批次列表，一行出一张。"""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -47,10 +67,19 @@ class WindMixPresetText:
     CATEGORY = "⚡ WindMix/🎨 Prompt Studio"
     RETURN_TYPES = ("STRING",)
     RETURN_NAMES = ("text",)
+    # 声明成 list 输出口：开「批量模式」时按行展开成多批；不开时长度为 1，框架会拆回标量给下游。
+    OUTPUT_IS_LIST = (True,)
+    # 同样声明 INPUT_IS_LIST：上游也是批量列表时，本节点只跑一次、一次拿到整个列表，
+    # 才能自己决定怎么并批。不声明的话框架会按上游元素数把本节点重复执行 N 遍，
+    # 本节点那些文本行就被吐 N 次（用户看到的就是「前面的每一条都带上后面全部行」）。
+    INPUT_IS_LIST = True
     FUNCTION = "execute"
+    DESCRIPTION = "多个文本行按分隔符拼成一个字符串；开「批量模式」后按行拆批，一个启用的文本行出一张。"
 
     @classmethod
     def IS_CHANGED(cls, preset_text_data="", **kwargs):
+        # INPUT_IS_LIST 下入参是列表，先拆回字符串再算指纹
+        preset_text_data = _scalar(preset_text_data, "{}")
         # 仅「随机选择」模式返回 nan 强制每次重算，保证随机结果每次执行都变化；
         # 非随机模式返回数据指纹，让 ComfyUI 缓存正常生效——否则即使用户没开随机，
         # 每次出图也会强制重算本节点并使整条下游缓存失效。
@@ -68,6 +97,8 @@ class WindMixPresetText:
             return float("nan")
 
     def execute(self, preset_text_data, unique_id=None, extra_pnginfo=None, 可选输入=None):
+        # INPUT_IS_LIST 下入参是列表，先拆回标量（可选输入除外，见下面）
+        preset_text_data = _scalar(preset_text_data, "{}")
         try:
             data = json.loads(preset_text_data) if isinstance(preset_text_data, str) else preset_text_data
         except (json.JSONDecodeError, TypeError):
@@ -133,9 +164,10 @@ class WindMixPresetText:
         else:
             final_parts = enabled_parts
 
-        # 外部输入追加到末尾
-        if 可选输入 and str(可选输入).strip():
-            final_parts.append(str(可选输入).strip())
+        # 外部「可选输入」：因为声明了 INPUT_IS_LIST，它进来就是列表——上游开了批量时列表里
+        # 是各批次，没接线时压根不传（走默认 None）。统一规整成去掉空白的字符串列表。
+        externals_raw = 可选输入 if isinstance(可选输入, (list, tuple)) else [可选输入]
+        externals = [str(t).strip() for t in externals_raw if t is not None and str(t).strip()]
 
         # 处理分隔符中的换行符（前端写入的是字面量 \\n）
         separator = data.get("separator", ",\\n---\\n")
@@ -143,8 +175,20 @@ class WindMixPresetText:
             separator = ",\\n---\\n"
         processed_sep = separator.replace("\\n", "\n")
 
-        output_text = processed_sep.join(final_parts)
-        return (output_text,)
+        if data.get("batchEnabled"):
+            # 开「批量模式」：上游那几条排前面、本节点的文本行排后面，各自独立成批，
+            # 谁也不重复谁（不这样就会变成 上游条数 × 本节点行数 张图）。
+            batches = externals + final_parts
+            if not batches:
+                # 空列表会让下游按 list 展开时执行 0 次，表现为「点了队列却没出图」
+                batches = [""]
+        else:
+            # 没开：外部输入追加到末尾、整串拼成一段，只出一批（与旧行为一致）。
+            # 输出口声明成了 list，所以即便只有一批也要包成长度 1 的列表；
+            # 长度为 1 对下游等价于原来的单值，出图张数和以前一样。
+            batches = [processed_sep.join(final_parts + externals)]
+
+        return (batches,)
 
 
 NODE_CLASS_MAPPINGS = {
