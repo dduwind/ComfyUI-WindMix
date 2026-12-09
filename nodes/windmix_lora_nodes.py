@@ -20,7 +20,7 @@ import comfy.sd
 import comfy.utils
 
 # 单节点最多允许的 LoRA 行数（前端也会限制）
-MAX_LORA_ROWS = 50
+MAX_LORA_ROWS = 100
 
 
 def _parse_stack(lora_data: str):

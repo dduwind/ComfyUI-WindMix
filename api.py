@@ -751,3 +751,180 @@ async def windmix_preset_text_image_get(request):
     if not abs_path.startswith(os.path.normpath(_WM_IMAGE_DIR)) or not os.path.isfile(abs_path):
         return web.Response(status=404, text="not found")
     return web.FileResponse(abs_path)
+
+
+# ============================== LoRA 配方库 ==============================
+# 「配方」= 一组 LoRA 的快照（名字 / 强度 / tag / 开关状态）。它和节点里那份
+# lora_data 的区别：lora_data 绑在工作流上，换张图就没了；配方存在磁盘，任何
+# 工作流都能调用。
+#
+# 存储与预设文本同目录（presets/），同样被 .gitignore 排除 —— 配方是私人数据。
+# 按 JSON 里的 name 字段定位，不拿名字拼文件名，天然免疫路径穿越。
+
+_WM_RECIPE_FILE = os.path.join(_WM_PRESET_DIR, "lora_recipes.json")
+_WM_RECIPE_MAX_LORAS = 200      # 单个配方上限，防异常数据撑爆库
+_WM_RECIPE_MAX_NAME = 64
+
+
+def _wm_recipe_sanitize_loras(raw):
+    """前端传来的 LoRA 数组 → 合法条目列表；非法项丢弃，不抛错。"""
+    out = []
+    if not isinstance(raw, list):
+        return out
+    for e in raw[:_WM_RECIPE_MAX_LORAS]:
+        if not isinstance(e, dict):
+            continue
+        name = str(e.get("name") or "").strip()
+        if not name:
+            continue
+        try:
+            model = float(e.get("model", 1.0))
+        except (TypeError, ValueError):
+            model = 1.0
+        if model != model:      # NaN
+            model = 1.0
+        out.append({
+            "on": bool(e.get("on", True)),
+            "name": name,
+            "model": model,
+            "tag": str(e.get("tag") or ""),
+        })
+    return out
+
+
+def _wm_read_recipes():
+    """读库。文件缺失/损坏一律回空库（与 preset_text 同策略：坏文件不阻断使用）。"""
+    empty = {"version": 1, "recipes": []}
+    if not os.path.isfile(_WM_RECIPE_FILE):
+        return empty
+    try:
+        with open(_WM_RECIPE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception:
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    rs = data.get("recipes")
+    if not isinstance(rs, list):
+        return empty
+    clean = []
+    for r in rs:
+        if not isinstance(r, dict):
+            continue
+        name = str(r.get("name") or "").strip()
+        if not name:
+            continue
+        clean.append({
+            "name": name,
+            "saved_at": str(r.get("saved_at") or ""),
+            "loras": _wm_recipe_sanitize_loras(r.get("loras")),
+        })
+    return {"version": 1, "recipes": clean}
+
+
+def _wm_write_recipes(data):
+    os.makedirs(_WM_PRESET_DIR, exist_ok=True)
+    tmp = _WM_RECIPE_FILE + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, _WM_RECIPE_FILE)      # 原子替换：写坏最多丢本次，旧库不受影响
+
+
+def _wm_recipe_index(data, name):
+    for i, r in enumerate(data["recipes"]):
+        if r.get("name") == name:
+            return i
+    return -1
+
+
+@PromptServer.instance.routes.get("/windmix/lora_recipes/list")
+async def windmix_lora_recipes_list(request):
+    """配方清单。不含 LoRA 明细 —— 列表只需要名字和计数。"""
+    data = _wm_read_recipes()
+    items = []
+    for r in data["recipes"]:
+        loras = r.get("loras") or []
+        items.append({
+            "name": r["name"],
+            "saved_at": r.get("saved_at") or "",
+            "count": len(loras),
+            "enabled": sum(1 for x in loras if x.get("on", True)),
+        })
+    return web.json_response({"success": True, "recipes": items})
+
+
+@PromptServer.instance.routes.get("/windmix/lora_recipes/get")
+async def windmix_lora_recipes_get(request):
+    """取单个配方的完整 LoRA 明细（点「添加」时才拉，列表阶段不浪费带宽）。"""
+    name = request.query.get("name", "")
+    data = _wm_read_recipes()
+    i = _wm_recipe_index(data, name)
+    if i < 0:
+        return web.json_response({"success": False, "message": "配方不存在"})
+    r = data["recipes"][i]
+    return web.json_response({"success": True, "name": r["name"], "loras": r["loras"]})
+
+
+@PromptServer.instance.routes.post("/windmix/lora_recipes/save")
+async def windmix_lora_recipes_save(request):
+    """body: {name, loras, overwrite}
+
+    重名且未显式 overwrite → 返回 need_confirm，由前端弹确认框；
+    绝不静默覆盖（配方名是唯一键，覆盖等于丢旧配方）。
+    """
+    body = await request.json()
+    name = str(body.get("name") or "").strip()
+    if not name:
+        return web.json_response({"success": False, "message": "配方名不能为空"})
+    if len(name) > _WM_RECIPE_MAX_NAME:
+        return web.json_response({"success": False,
+                                  "message": f"配方名最长 {_WM_RECIPE_MAX_NAME} 字"})
+    loras = _wm_recipe_sanitize_loras(body.get("loras"))
+    if not loras:
+        return web.json_response({"success": False,
+                                  "message": "这个配方里没有可保存的 LoRA"})
+
+    data = _wm_read_recipes()
+    i = _wm_recipe_index(data, name)
+    if i >= 0 and not body.get("overwrite"):
+        return web.json_response({"success": False, "need_confirm": True,
+                                  "message": "已存在同名配方「%s」" % name})
+
+    item = {"name": name, "saved_at": _time.strftime("%Y-%m-%dT%H:%M:%S"), "loras": loras}
+    if i >= 0:
+        data["recipes"][i] = item
+    else:
+        data["recipes"].append(item)
+    _wm_write_recipes(data)
+    return web.json_response({"success": True, "name": name, "count": len(loras),
+                              "replaced": i >= 0})
+
+
+@PromptServer.instance.routes.post("/windmix/lora_recipes/delete")
+async def windmix_lora_recipes_delete(request):
+    body = await request.json()
+    name = str(body.get("name") or "").strip()
+    data = _wm_read_recipes()
+    i = _wm_recipe_index(data, name)
+    if i < 0:
+        return web.json_response({"success": False, "message": "配方不存在"})
+    data["recipes"].pop(i)
+    _wm_write_recipes(data)
+    return web.json_response({"success": True})
+
+
+# ============================== 计时胶囊字体 ==============================
+# 顶栏 Execution Timer 胶囊用 Font/DS-Digital-Bold.ttf 显示七段数字。ComfyUI 的
+# /extensions/ 只服务 web/ 子目录，浏览器够不到顶层 Font/，所以必须由后端服务。
+# （这段原先住在 Fancy_Timer_Node.py，那个节点已删除，路由随功能迁到这里。）
+
+@PromptServer.instance.routes.get("/windmix/font/{filename}")
+async def windmix_serve_font(request):
+    """Serve a font file from <plugin>/Font/ by filename (no path traversal)."""
+    filename = request.match_info.get("filename", "")
+    if not filename or ".." in filename or "/" in filename or "\\" in filename:
+        return web.Response(status=400, text="invalid filename")
+    font_path = os.path.join(_WM_NODE_DIR, "Font", filename)
+    if not os.path.isfile(font_path):
+        return web.Response(status=404, text="font not found")
+    return web.FileResponse(font_path)

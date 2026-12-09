@@ -35,7 +35,9 @@ import { app } from "/scripts/app.js";
 const NODE_TYPES = ["WindMixLoraStack", "WindMixLoraLoaderModelOnly", "WindMixLoraXY"];
 const DATA_WIDGET = "lora_data";
 const DEF_STRENGTH = 1.0;
-export const MAX_ROWS = 50;
+export const MAX_ROWS = 100;
+// 配方在选中集合 / 列表键里的前缀：前缀 + 配方名，避免和 LoRA 的相对路径撞键
+export const RECIPE_PREFIX = "__r__:";
 
 // 固定高度（px）：搜索行 32 + 间距 7 + 列表 142 + 间距 7 + 底部按钮 31
 // 这个值同时是「新建节点的默认高」和「手动拖矮的下限」——官方前端在拖拽的每一帧
@@ -83,6 +85,104 @@ async function fetchTag(name) {
     } catch (e) {
         return "";
     }
+}
+
+//==============================================================================
+// LoRA 配方库（磁盘持久化，跨工作流复用）
+//==============================================================================
+// 与节点内 lora_data 的区别：lora_data 绑在工作流上，换张图就没了；
+// 配方存在 <插件>/presets/lora_recipes.json，任何工作流都能调用。
+// 后端按 JSON 里的 name 字段定位，不拿名字拼文件名，所以配方名随便写都安全。
+
+async function postJson(url, body) {
+    try {
+        const r = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        return await r.json();
+    } catch (e) {
+        return { success: false, message: "请求失败：" + e };
+    }
+}
+
+// 配方清单缓存：弹窗生命周期内共用，保存/删除后 force 重拉
+async function loadRecipes(force = false) {
+    if (!_bdState) return [];
+    if (_bdState.recipes && !force) return _bdState.recipes;
+    try {
+        const r = await fetch("/windmix/lora_recipes/list", { cache: "no-store" });
+        const j = await r.json();
+        _bdState.recipes = Array.isArray(j.recipes) ? j.recipes : [];
+    } catch (e) {
+        _bdState.recipes = [];
+    }
+    return _bdState.recipes;
+}
+
+// 组名去重：同名就加 (2)(3)…，不覆盖节点里已有的同名配方组
+function uniqueFolder(node, base) {
+    const names = new Set((node.__wm2Stack || []).filter((e) => e && e.folder).map((e) => e.folder));
+    if (!names.has(base)) return base;
+    let i = 2;
+    while (names.has(`${base} (${i})`)) i += 1;
+    return `${base} (${i})`;
+}
+
+// 库里的配方 → 节点里的配方组。空配方 / 超上限 / 全缺失都要说清楚，
+// 否则「插入了没反应」和「插入后一片红」都无从判断原因。
+async function insertRecipes(node, names) {
+    for (const name of names) {
+        let j = null;
+        try {
+            const r = await fetch(`/windmix/lora_recipes/get?name=${encodeURIComponent(name)}`, { cache: "no-store" });
+            j = await r.json();
+        } catch (e) { j = null; }
+        if (!j || !j.success) { warn(node, `配方「${name}」读取失败`, true); continue; }
+
+        const loras = (j.loras || []).map(_parseEntry);
+        if (!loras.length) { warn(node, `配方「${name}」是空的`, true); continue; }
+
+        const room = MAX_ROWS - allRows(node).length;
+        if (room <= 0) { warn(node, `已达上限 ${MAX_ROWS} 条，无法插入配方「${name}」`, true); break; }
+        const take = loras.slice(0, room);
+        if (take.length < loras.length) {
+            warn(node, `配方「${name}」共 ${loras.length} 条，受上限 ${MAX_ROWS} 限制只插入前 ${take.length} 条`, true);
+        }
+
+        const grpName = uniqueFolder(node, name);
+        node.__wm2Stack.push({ folder: grpName, on: true, open: true, loras: take });
+
+        const known = node.__wm2Known || new Set();
+        const miss = take.filter((x) => !known.has(norm(x.name))).length;
+        const onCnt = take.filter((x) => x.on).length;
+        if (miss === take.length) {
+            warn(node, `配方「${grpName}」的 LoRA 在当前库里都找不到（会红色显示）`, true);
+        } else {
+            warn(node, `已插入配方「${grpName}」（${take.length} 个 LoRA，${onCnt} 启用${miss ? `，${miss} 个缺失` : ""}）`);
+        }
+    }
+    syncData(node);
+    renderRows(node, true);
+}
+
+// 节点里的配方组 → 配方库。直接以组名保存，只有重名才弹确认，绝不静默覆盖。
+async function saveGroupAsRecipe(node, g, name) {
+    const loras = (g.loras || []).map(_entryToJson);
+    if (!loras.length) { warn(node, "这个配方是空的，没有可保存的 LoRA", true); return; }
+    let r = await postJson("/windmix/lora_recipes/save", { name, loras });
+    if (r && r.need_confirm) {
+        // 重名才打断一下；想换个名字存 → 先双击组名改名，再点存盘
+        const yes = window.confirm(
+            `${r.message}。\n\n要覆盖它吗？\n（想换个名字保存：先双击组名改名，再点存盘图标）`
+        );
+        if (!yes) return;
+        r = await postJson("/windmix/lora_recipes/save", { name, loras, overwrite: true });
+    }
+    if (!r || !r.success) { warn(node, (r && r.message) || "保存失败", true); return; }
+    if (_bdState) await loadRecipes(true);
+    warn(node, `配方「${r.name}」已保存（${r.count} 个 LoRA）`);
 }
 
 // 预览图：只认「模型同目录同名图片」，由 WindMix 自己的后端提供
@@ -567,6 +667,19 @@ html.dark-theme .wm2-modal, html.dark-theme .wm2-pv {
 .wm2-mit .tagu { flex:none; font-size:10px; color:var(--wm-lo-accent); background:var(--wm-lo-accent-soft);
   border-radius:999px; padding:1px 7px; font-weight:600; }
 
+/* ---- 配方库：左栏入口 + 列表行 ---- */
+/* 配方不是目录，用书签图标和分隔线跟上面的路径树划开，位置固定在「全部」下面 */
+.wm2-mside .f.rcp { margin-top:5px; padding-top:7px; border-top:1px solid var(--wm-lo-line); border-radius:7px; }
+.wm2-mside .f.rcp .lbl { font-weight:600; }
+/* 配方行没有预览图，缩略图位改成一个着色方块放书签图标 */
+.wm2-mit .th.rcp { background:var(--wm-lo-accent-soft); color:var(--wm-lo-accent);
+  align-items:center; justify-content:center; }
+/* 副标题：N 个 LoRA · M 启用 */
+.wm2-mit .nm .sub { display:block; font-size:10.5px; line-height:1.25; color:var(--wm-lo-dim);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* 配方组标题栏的存盘图标 */
+.wm2-ico.sv:hover { background:var(--wm-lo-accent-soft); color:var(--wm-lo-accent); }
+
 /* ---- 视图切换 + 缩略图网格模式（设计稿：design/lorastack_grid_modal.html） ---- */
 .wm2-modal.wide { width:760px; }
 /* 网格模式：弹窗高度锁死 80vh，溢出全部交给网格内部滚动条，外层绝不滚动 */
@@ -614,6 +727,17 @@ html.dark-theme .wm2-modal, html.dark-theme .wm2-pv {
 .wm2-card.sel { border-color:var(--wm-lo-accent); box-shadow:0 0 0 2px var(--wm-lo-accent-soft); }
 .wm2-card.sel .chk { opacity:1; background:var(--wm-lo-brand); border-color:var(--wm-lo-brand); }
 .wm2-card.sel .chk svg { opacity:1; transform:scale(1); }
+/* 配方卡片（网格视图）：图区没有预览图，改放着色底 + 大号书签图标 */
+.wm2-card .im.rcp { background:var(--wm-lo-accent-soft); color:var(--wm-lo-accent); }
+.wm2-card .im.rcp svg { width:34px; height:34px; }
+/* 配方卡片左上角的删除按钮：悬停才浮现，跟右上勾选圈错开，避免误删 */
+.wm2-card .cdel { position:absolute; left:6px; top:6px; z-index:3; width:21px; height:21px;
+  border:none; border-radius:50%; background:rgba(20,20,26,.45); color:#fff;
+  font-size:11px; line-height:1; cursor:pointer; opacity:0;
+  display:inline-flex; align-items:center; justify-content:center;
+  transition:opacity .12s, background .12s; }
+.wm2-card:hover .cdel { opacity:1; }
+.wm2-card .cdel:hover { background:#c0453f; }
 /* 角标（当前 / 外面已有 / 组内已有…）：左上胶囊，压在图上 */
 .wm2-card .tagu { position:absolute; left:6px; top:6px; z-index:2; font-size:9.5px; color:#fff;
   background:rgba(20,20,26,.55); border-radius:999px; padding:1.5px 7px; font-weight:600; }
@@ -647,6 +771,10 @@ export const IC = {
     folderPlus: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 4.5a1.5 1.5 0 0 1 1.5-1.5h3l1.6 1.8h5.4a1.5 1.5 0 0 1 1.5 1.5v5.7a1.5 1.5 0 0 1-1.5 1.5H3a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M8 7.4v3.2M6.4 9h3.2"/></svg>`,
     tag: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.83z"/><circle cx="7" cy="7" r="1.6"/></svg>`,
     mag: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>`,
+    // 配方：书签形状，和 LoRA 的文件夹图标明确区分（配方不是目录）
+    recipe: `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6.5 2.5h11a2 2 0 0 1 2 2v17l-7.5-4.6-7.5 4.6v-17a2 2 0 0 1 2-2z"/></svg>`,
+    // 存盘：标准软盘图标，配方组标题栏用
+    save: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>`,
 };
 
 //==============================================================================
@@ -1036,6 +1164,9 @@ function clearMarks(node) {
     });
 }
 
+// 配方组标题栏的存盘图标：单击即以当前组名存进配方库（不弹改名框）。
+// 重名时才弹一次确认；想换名字存 → 双击组名改名后再点存盘。
+
 function makeGroup(node, g, gi) {
     const empty = !(g.loras || []).length;
     const grp = document.createElement("div");
@@ -1088,6 +1219,18 @@ function makeGroup(node, g, gi) {
     cnt.className = "wm2-gcnt";
     cnt.textContent = `${nOn}/${(g.loras || []).length}`;
     head.append(cnt);
+
+    // 存盘：把这个配方组存进配方库（跨工作流复用）。单击直接存，重名才弹确认。
+    const sv = document.createElement("button");
+    sv.type = "button";
+    sv.className = "wm2-ico sv";
+    sv.innerHTML = IC.save;
+    sv.title = "存进配方库（同名会提示是否覆盖）";
+    sv.onclick = (e) => {
+        e.stopPropagation();
+        saveGroupAsRecipe(node, g, g.folder);
+    };
+    head.append(sv);
 
     const del = document.createElement("button");
     del.type = "button";
@@ -1382,6 +1525,8 @@ function openModal(node, gi, opts = {}) {
     _bdState = {
         node, gi, kw: "", dir: memoDir(node.__wm2All || []), sel: new Set(), replace: repl,
         collapsed: new Set(Array.isArray(_memo.collapsed) ? _memo.collapsed : []),
+        mode: "lora",      // "lora" = 浏览 LoRA 文件；"recipe" = 浏览配方库
+        recipes: null,     // 配方清单缓存，首次进弹窗时异步拉
     };
     bd.innerHTML = "";
     bd.classList.add("open");
@@ -1399,6 +1544,13 @@ function openModal(node, gi, opts = {}) {
             warn(node, `记忆的文件夹「${want}」已不存在，回到「全部」`);
         }
         _bdState.dir = d;
+        renderSide();
+        renderBody();
+    });
+
+    // 配方清单并行拉取：不阻塞 LoRA 列表；到了再补一次渲染（左栏要显示配方数量）
+    loadRecipes().then(() => {
+        if (_bdState?.node !== node) return;
         renderSide();
         renderBody();
     });
@@ -1472,17 +1624,23 @@ function openModal(node, gi, opts = {}) {
     const ok = document.createElement("button");
     ok.className = "ok";
     ok.textContent = repl ? "替换" : "添加";
-    ok.onclick = () => {
+    ok.onclick = async () => {
         const picks = [...(_bdState?.sel || [])];
         if (repl) {
+            // 替换模式只认 LoRA 路径，配方键不能当被替换项
+            const p0 = picks.find((p) => !p.startsWith(RECIPE_PREFIX));
             closeModal();
-            replaceEntry(node, repl, picks[0]);
+            if (p0) replaceEntry(node, repl, p0);
             return;
         }
-        let added = 0;
-        picks.forEach((p) => { if (addEntry(node, p, gi)) added += 1; });
+        // 配方和 LoRA 可以混选，各走各的落地逻辑
+        const rcpNames = picks.filter((p) => p.startsWith(RECIPE_PREFIX)).map((p) => p.slice(RECIPE_PREFIX.length));
+        const loraPaths = picks.filter((p) => !p.startsWith(RECIPE_PREFIX));
         closeModal();
+        let added = 0;
+        loraPaths.forEach((p) => { if (addEntry(node, p, gi)) added += 1; });
         if (added) warn(node, `已添加 ${added} 个 LoRA`);
+        if (rcpNames.length) await insertRecipes(node, rcpNames);
     };
     foot.append(cnt, sp, cancel, ok);
     m.append(foot);
@@ -1525,7 +1683,8 @@ function openModal(node, gi, opts = {}) {
         const CHEV = `<svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 2.5 L8 6 L4 9.5"/></svg>`;
         const row = (label, dir, n, depth, kids, key) => {
             const it = document.createElement("div");
-            it.className = "f" + (_bdState.dir === dir ? " on" : "");
+            // 配方模式下目录树全部取消高亮（配方不是按目录筛的）
+            it.className = "f" + (_bdState.mode !== "recipe" && _bdState.dir === dir ? " on" : "");
             it.style.paddingLeft = (9 + depth * 13) + "px";
             if (kids) {
                 // 有子目录：箭头单独负责折叠/展开，点行其余部分仍是筛选
@@ -1551,10 +1710,42 @@ function openModal(node, gi, opts = {}) {
             c.className = "n";
             c.textContent = n;
             it.append(s, c);
-            it.onclick = () => { _bdState.dir = dir; saveMemo(dir, _bdState.collapsed); renderSide(); renderBody(); };
+            it.onclick = () => {
+                _bdState.dir = dir;
+                _bdState.mode = "lora";
+                if (kw) { kw.placeholder = "搜索 LoRA 名称 / 文件夹…"; kw.value = _bdState.kw || ""; }
+                saveMemo(dir, _bdState.collapsed);
+                renderSide();
+                renderBody();
+            };
             side.append(it);
         };
         row("全部", null, all, 0, false, "");
+
+        // 配方库：独立一块（配方不是目录，所以用书签图标、跟路径树分开）。
+        // 位置固定在「全部」下面，配方多了也永远在第一屏。
+        {
+            const rcp = document.createElement("div");
+            rcp.className = "f rcp" + (_bdState.mode === "recipe" ? " on" : "");
+            rcp.style.paddingLeft = "9px";
+            rcp.insertAdjacentHTML("beforeend", IC.recipe);
+            const rl = document.createElement("span");
+            rl.className = "lbl";
+            rl.textContent = "配方";
+            const rcn = document.createElement("span");
+            rcn.className = "n";
+            const cnt0 = (_bdState.recipes || []).length;
+            rcn.textContent = cnt0 ? String(cnt0) : "";
+            rcp.append(rl, rcn);
+            rcp.onclick = () => {
+                _bdState.mode = "recipe";
+                _bdState.kw = "";
+                if (kw) { kw.value = ""; kw.placeholder = "搜索配方名…"; }
+                renderSide();
+                renderBody();
+            };
+            side.append(rcp);
+        }
         const walk = (map, depth) => {
             [...map.values()].sort((a, b) => a.name.localeCompare(b.name)).forEach((nd) => {
                 row(nd.name, nd.path, nd.count, depth, nd.kids.size > 0, nd.path);
@@ -1712,10 +1903,163 @@ function openModal(node, gi, opts = {}) {
         });
         refreshSelUI();
     }
-    // 按当前视图渲染对应一侧；切换时不重建，勾选集合两边共享
+    // 按当前视图渲染对应一侧；切换时不重建，勾选集合两边共享。
+    // 两侧容器的显隐只在这里判：配方和 LoRA 共用同一套「网格 / 列表」，
+    // 以前配方分支自己改 display，点回目录后整块空白就是这么来的。
     function renderBody() {
-        if (_wm2View === "grid") renderGrid();
+        const grid = _wm2View === "grid";
+        gridWrap.style.display = grid ? "" : "none";
+        list.style.display = grid ? "none" : "";
+        if (_bdState.mode === "recipe") {
+            if (grid) renderRecipeGrid();
+            else renderRecipeList();
+            return;
+        }
+        if (grid) renderGrid();
         else renderList();
+    }
+
+    // 配方删除（列表与网格共用一份，免得两处逻辑走岔）
+    async function deleteRecipe(r, key) {
+        if (!window.confirm(`删除配方「${r.name}」？此操作不可撤销。`)) return;
+        const resp = await postJson("/windmix/lora_recipes/delete", { name: r.name });
+        if (!resp || !resp.success) { warn(node, (resp && resp.message) || "删除失败", true); return; }
+        _bdState.sel.delete(key);
+        await loadRecipes(true);
+        renderSide();
+        renderBody();
+        warn(node, `已删除配方「${r.name}」`);
+    }
+
+    // 配方网格：没有预览图，图区放书签图标（着色方块），副标题写条数；
+    // 删除按钮落在左上，跟右上勾选圈错开，避免一个位置两个含义。
+    function renderRecipeGrid() {
+        grid.innerHTML = "";
+        const all = _bdState.recipes || [];
+        const kw2 = (_bdState.kw || "").trim().toLowerCase();
+        const its = kw2 ? all.filter((r) => (r.name || "").toLowerCase().includes(kw2)) : all;
+        ginfo.innerHTML = "";
+        const b = document.createElement("b");
+        b.textContent = "配方";
+        ginfo.append(b, document.createTextNode(` · ${its.length} 个`));
+
+        if (!all.length) {
+            const e = document.createElement("div");
+            e.className = "wm2-empty";
+            e.innerHTML = "还没有保存过配方<br>把一组 LoRA 收进配方组，点组名右侧的<b>存盘图标</b>就能存进这里";
+            grid.append(e);
+            return;
+        }
+        if (!its.length) {
+            const e = document.createElement("div");
+            e.className = "wm2-empty";
+            e.textContent = "没有匹配的配方";
+            grid.append(e);
+            return;
+        }
+
+        its.forEach((r) => {
+            const key = RECIPE_PREFIX + r.name;
+            const on = _bdState.sel.has(key);
+            const cd = document.createElement("div");
+            cd.className = "wm2-card" + (on ? " sel" : "");
+            cd.dataset.p = key;
+
+            const im = document.createElement("div");
+            im.className = "im rcp";
+            im.insertAdjacentHTML("beforeend", IC.recipe);
+
+            const cap = document.createElement("div");
+            cap.className = "cap";
+            const t = document.createElement("span");
+            t.className = "t";
+            t.textContent = r.name;
+            t.title = r.saved_at ? `保存于 ${r.saved_at.replace("T", " ")}` : r.name;
+            const d = document.createElement("span");
+            d.className = "d";
+            d.textContent = `${r.count} 个 LoRA · ${r.enabled} 启用`;
+            cap.append(t, d);
+
+            const chk = document.createElement("span");
+            chk.className = "chk";
+            chk.innerHTML = CHECK_SVG;
+
+            const del = document.createElement("button");
+            del.type = "button";
+            del.className = "cdel";
+            del.textContent = "✕";
+            del.title = "删除这个配方";
+            del.onclick = (e) => { e.stopPropagation(); deleteRecipe(r, key); };
+
+            cd.append(im, cap, chk, del);
+            cd.onclick = () => togglePick(key);
+            grid.append(cd);
+        });
+        refreshSelUI();
+    }
+
+    // 配方列表（列表视图）：没有预览图，用书签图标 + 数量副标题。
+    // 不真留空白是因为一屏白块认不出哪个是哪个，存配方就失去了意义。
+    function renderRecipeList() {
+        list.innerHTML = "";
+        const all = _bdState.recipes || [];
+        const kw2 = (_bdState.kw || "").trim().toLowerCase();
+        const its = kw2 ? all.filter((r) => (r.name || "").toLowerCase().includes(kw2)) : all;
+
+        if (!all.length) {
+            const e = document.createElement("div");
+            e.className = "wm2-empty";
+            e.innerHTML = "还没有保存过配方<br>把一组 LoRA 收进配方组，点组名右侧的<b>存盘图标</b>就能存进这里";
+            list.append(e);
+            return;
+        }
+        if (!its.length) {
+            const e = document.createElement("div");
+            e.className = "wm2-empty";
+            e.textContent = "没有匹配的配方";
+            list.append(e);
+            return;
+        }
+
+        its.forEach((r) => {
+            const key = RECIPE_PREFIX + r.name;
+            const on = _bdState.sel.has(key);
+            const it = document.createElement("div");
+            it.className = "wm2-mit" + (on ? " on" : "");
+            it.dataset.p = key;
+
+            const th = document.createElement("span");
+            th.className = "th rcp";
+            th.insertAdjacentHTML("beforeend", IC.recipe);
+
+            const nm = document.createElement("span");
+            nm.className = "nm";
+            const t = document.createElement("span");
+            t.className = "t";
+            t.textContent = r.name;
+            t.title = r.saved_at ? `保存于 ${r.saved_at.replace("T", " ")}` : r.name;
+            const sub = document.createElement("span");
+            sub.className = "sub";
+            sub.textContent = `${r.count} 个 LoRA · ${r.enabled} 启用`;
+            nm.append(t, sub);
+
+            const del = document.createElement("button");
+            del.type = "button";
+            del.className = "wm2-ico del";
+            del.textContent = "✕";
+            del.title = "删除这个配方";
+            del.onclick = (e) => {
+                e.stopPropagation();
+                deleteRecipe(r, key);
+            };
+
+            const tg = document.createElement("span");
+            tg.className = on ? "wm2-tgl on" : "wm2-tgl";
+
+            it.append(th, nm, del, tg);
+            it.onclick = () => togglePick(key);
+            list.append(it);
+        });
     }
     function applyView() {
         const grid = _wm2View === "grid";

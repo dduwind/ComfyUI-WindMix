@@ -5,6 +5,12 @@
 # Agent / local scratch workspace (audit scripts, test harness, temp files).
 # Never part of the shipped plugin — keep it out even by accident.
 .workbuddy/
+.wm_tmp/
+
+# 开发过程文件：设计稿 mockup（含 backups / freeze-repro，合计 ~75MB）与 Trae 的分享包。
+# 只留本地看，不进仓库；要归档另建仓库或压缩后单独发。
+design/
+.trae-html-share-packages/
 
 # Python
 __pycache__/
@@ -61,6 +67,8 @@ prompt_studio/storage/group_tags/prepend.yaml
 prompt_studio/storage/group_tags/append.yaml
 presets/preset_text.json
 presets/images/
+# LoRA 配方库：你搭好的 LoRA 组合（含强度/开关/tag），私人数据，不随仓库分发。
+presets/lora_recipes.json
 
 # ---------------------------------------------------------------------------
 # wildcards/ — the tag libraries themselves are personal and stay local.
