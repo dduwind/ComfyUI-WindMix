@@ -16,13 +16,14 @@
 
 ### 3. 预设文本管理器 —— 提示词复用 + 批量出图
 
-把平时收集的提示词存成预设，随取随用；配合 `🧩 Prompt Groups` 可将一份预设文本拆成多组，**一条工作流批量出图**。
+把平时收集的提示词存成预设，随取随用；节点工具栏勾上 **批量模式** 后，`text` 出口直接改吐「一行一批」的列表，靠 ComfyUI 官方的 list 展开机制**一个节点批量出图**，不用再串 `🧩 Prompt Groups`。
 
-> **配置要点**（两处都要设对，缺一不可）
-> 1. `🎨 预设文本` 的**分隔符**填 `,\n---\n`
-> 2. `🧩 Prompt Groups` 选择 **separator** 模式，**分隔符**填 `---`
+> **批量出图只需一个节点**
+> 1. `🎨 预设文本` 工具栏勾选 **批量模式** —— 每个**启用且非空**的文本行出一张；勾了「随机」时抽中的 N 条正好 N 张。
+> 2. `text` 口接下游即可（口名不变，仍是 `text`）。不勾批量模式时行为与旧版一致：整串拼成一段、只出一批。
+> 3. 「可选输入」接了另一个开了批量的预设文本时，上游那几条排在本节点各行**之前、各自独立成批**（P1、P2、Q1、Q2、Q3），不会乘积式地重复（不是 上游条数 × 本节点行数 张）。
 >
-> 设好后，预设里的每条提示词会被切成一个独立分组，依次出图。
+> `🧩 Prompt Groups` 节点保留，仍可用于「一段多行文本按分隔行/逐行切组」的场景；旧的「分隔符 `,\n---\n` + Prompt Groups separator」两步走法照常生效，只是不再必要。
 
 ### 4. LoRA 加载器 · 配方分组（Recipe Groups）
 
@@ -100,7 +101,7 @@ ComfyUI/
 | 🚀 效率节点 | 🚀 保存图像 | `⚡ 保存图像` | 带 XY Plot 拼接输出 pin 的保存节点 |
 | 🚀 效率节点 | 🚀 模型组合加载器 | `⚡ Model Set Loader` | 分别选 unet/clip/vae，一次输出 MODEL+CLIP+VAE，每槽支持 `[none]` |
 | 🎨 Prompt Studio | 🎨 合并文本 | `⚡ Prompt Studio Merge Text` | 最多 20 个动态 STRING 输入 + 可调分隔符 |
-| 🎨 Prompt Studio | 🎨 预设文本 | `WindMixPresetText` | 可增删/拖拽/启停的多行文本，支持预设管理器 |
+| 🎨 Prompt Studio | 🎨 预设文本 | `WindMixPresetText` | 可增删/拖拽/启停的多行文本，支持预设管理器；勾「批量模式」后 `text` 口按行拆批，一个节点批量出图 |
 | 🎨 Prompt Studio | 🎨 Prompt Studio 双提示词输出 | `WMPromptOutput` | 移植自 Studio-Suite 的 iframe 提示词编辑器；改名以便与 Studio-Suite 原版共存 |
 | 🎨 Prompt Studio | 🎨 Prompt Studio 正向输出 | `WMPromptPositiveOutput` | 同上，只输出正向 |
 | 🎨 Prompt Studio | 🎨 Prompt Studio 反向输出 | `WMPromptNegativeOutput` | 同上，只输出反向 |
@@ -149,6 +150,7 @@ ComfyUI/
 - 大分类 / 小分类两级组织，拖拽排序、重命名、归类。
 - 卡片增删、启停、拖拽排序；卡片可设**缩略图**（上传或拖拽，文件名按 `cn_<卡片名>_<短uuid>.jpg` 命名）。
 - 文本行按**分隔符**拼接输出（默认分隔符字面量 `,\n---\n`，由 `execute` 转真实换行）。
+- 工具栏 **批量模式** 开关：勾上后 `text` 口不再吐整串，而是按启用行逐行吐列表（`OUTPUT_IS_LIST`），一行一张；开关状态存在隐藏 `preset_text_data.batchEnabled`，随工作流存档，老存档默认关。
 - 弹窗内含自动补全（共用 Danbooru 中文词库）。
 - 视图状态（当前小分类 + 左栏展开集合）持久化到 `localStorage`，重开自动恢复。
 
@@ -175,9 +177,9 @@ ComfyUI/
 
 ### 7. 杂项（🧩）
 
-- **🧩 Prompt Groups**：按分隔行（separator 模式）或空行（line 模式）切分组，批量输出多组提示词；切换模式时对应参数自动显隐。
+- **🧩 Prompt Groups**：按分隔行（separator 模式）或空行（line 模式）切分组，批量输出多组提示词；切换模式时对应参数自动显隐。`🎨 预设文本` 自带「批量模式」后，纯提示词批量已不需要它，留给别的工作流继续用。
 - **🧩 Wildcard Concat (Dynamic)**：动态通配符拼接，含 `/wildmix/` 路由与 `wildcards/` 词库。
-- **⏱ 执行计时胶囊（不是节点）**：页面一打开就浮在画布上，不用往工作流里放任何节点。拖到顶栏即停靠；记录每次运行总时长 + 逐节点耗时明细 + 最近 10 次历史，右键出菜单。数字用 `Font/DS-Digital-Bold.ttf` 七段字体，字体由 `/windmix/font/<file>` 路由提供（`nodes/windmix_font_route.py`）。
+- **⏱ 执行计时胶囊（不是节点）**：页面一打开就浮在画布上，不用往工作流里放任何节点。拖到顶栏即停靠；记录每次运行总时长 + 逐节点耗时明细 + 最近 10 次历史，右键出菜单。数字用 `Font/DS-Digital-Bold.ttf` 七段字体，字体由 `/windmix/font/<file>` 路由提供（`api.py`）。
 - **🧩 分辨率**：常用分辨率预设。
 - **🧩 图像对比**：把出图结果摆在一起看差异。详见下方独立小节。
 
@@ -240,14 +242,14 @@ ComfyUI/
 ```
 ComfyUI-WindMix/
 ├── __init__.py                    # 节点注册入口（NODE_MODULES 循环导入 + WEB_DIRECTORY）
-├── api.py                         # /windmix/* HTTP 路由
+├── api.py                         # /windmix/* HTTP 路由（含计时胶囊字体 /windmix/font）
+├── pyproject.toml                 # 版本号（ComfyUI-Manager 读取）
 ├── README.md
 ├── .gitignore
 ├── nodes/
 │   ├── WindMix_ModelLoaderWithName.py      # 📦 Checkpoint / UNET Loader With Name
 │   ├── WindMix_PromptGroups.py             # 🧩 Prompt Groups
 │   ├── Wind_WildcardConcat_Dynamic.py      # 🧩 Wildcard Concat
-│   ├── windmix_font_route.py               # ⏱ 计时胶囊的字体路由（无节点）
 │   ├── wind_efficiency_nodes.py            # 🚀 效率 / DiT 加载采样器
 │   ├── wind_utils.py                       # 工具函数库：模型/VAE/LoRA 加载与缓存、tensor 转换、日志着色
 │   ├── windmix_lora_nodes.py               # 🎛️ LoRA Stack / Loader

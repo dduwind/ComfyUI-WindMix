@@ -9,7 +9,7 @@
 #
 # 第二批，来自 ComfyUI-CRT-Nodes：
 #   - FancyTimerNode 已删除（用户改用顶栏的 Execution Timer 胶囊）。
-#     它的字体路由留在 nodes/windmix_font_route.py，字体加载逻辑并进了
+#     它的字体路由和字体加载逻辑分别并进了 api.py（/windmix/font/<file>）与
 #     web/windmix_timer_widget.js —— 胶囊仍然要那份 DS-Digital 字体。
 #
 # Own additions (not lifted from other plugins):
@@ -53,6 +53,10 @@
 import importlib
 import os
 
+# 版本号：与 pyproject.toml 的 [project] version 保持一致（ComfyUI-Manager 读 pyproject，
+# 本地排查时读这里，两处别写岔）。
+__version__ = "0.9.0"
+
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
 
@@ -60,7 +64,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {}
 NODE_MODULES = [
     "WindMix_ModelLoaderWithName",
     "Wind_WildcardConcat_Dynamic",
-    "windmix_font_route",       # 只注册 /windmix/font/<file>，不带节点
     "WindMix_PromptGroups",
     "wind_efficiency_nodes",
     "xy",
@@ -100,7 +103,7 @@ try:
 except Exception as e:
     print(f"[WindMix] ERROR loading api: {e}")
 
-__all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
+__all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS", "__version__"]
 
 # Expose web assets only if the folder exists.
 _web_dir = os.path.join(os.path.dirname(__file__), "web")
