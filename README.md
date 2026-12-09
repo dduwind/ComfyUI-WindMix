@@ -94,7 +94,7 @@ ComfyUI/
 | 📦 名称加载器 | 📦 UNET Loader With Name | `WindMix_UNETLoaderWithName` | 同上，加载 UNET |
 | 🎛️ LoRA | 🎛️ LoRA Stack | `WindMixLoraStack` | 多 LoRA 堆叠 + **配方分组**（整组启停/拖拽），输出标准 LORA_STACK 与 tag 汇总 |
 | 🎛️ LoRA | 🎛️ LoRA Loader (Model Only) | `WindMixLoraLoaderModelOnly` | 仅把配方里的 LoRA 打到 MODEL（不动 CLIP） |
-| 🚀 效率节点 | 🚀 XL 效率加载器 | `⚡ Efficient Loader` | 移植自 efficiency，`⚡` 前缀可与原版并存 |
+| 🚀 效率节点 | 🚀 XL 效率加载器 | `⚡ Efficient Loader` | 参考 efficiency 的加载流程重写，`⚡` 前缀与原版区分 |
 | 🚀 效率节点 | 🚀 效率采样器 | `⚡ KSampler (Efficient)` | — |
 | 🚀 效率节点 | 🚀 效率采样器(高级) | `⚡ KSampler Adv. (Efficient)` | — |
 | 🚀 效率节点 | 🚀 DiT 效率加载器 | `⚡ DiT Efficient Loader` | 加载分离文件 DiT 模型（Anima / Z-Image / ZiB / Krea-2 等） |
@@ -102,7 +102,7 @@ ComfyUI/
 | 🚀 效率节点 | 🚀 模型组合加载器 | `⚡ Model Set Loader` | 分别选 unet/clip/vae，一次输出 MODEL+CLIP+VAE，每槽支持 `[none]` |
 | 🎨 Prompt Studio | 🎨 合并文本 | `⚡ Prompt Studio Merge Text` | 最多 20 个动态 STRING 输入 + 可调分隔符 |
 | 🎨 Prompt Studio | 🎨 预设文本 | `WindMixPresetText` | 可增删/拖拽/启停的多行文本，支持预设管理器；勾「批量模式」后 `text` 口按行拆批，一个节点批量出图 |
-| 🎨 Prompt Studio | 🎨 Prompt Studio 双提示词输出 | `WMPromptOutput` | 移植自 Studio-Suite 的 iframe 提示词编辑器；改名以便与 Studio-Suite 原版共存 |
+| 🎨 Prompt Studio | 🎨 Prompt Studio 双提示词输出 | `WMPromptOutput` | 参考 Studio-Suite 的 iframe 提示词编辑器，接口与前端已改写；改名以便与其原版共存 |
 | 🎨 Prompt Studio | 🎨 Prompt Studio 正向输出 | `WMPromptPositiveOutput` | 同上，只输出正向 |
 | 🎨 Prompt Studio | 🎨 Prompt Studio 反向输出 | `WMPromptNegativeOutput` | 同上，只输出反向 |
 | 📊 xy图表 | 📊 XY 图表 | `⚡ XY Plot` | XY Plot 引擎，输出拼接网格图 |
@@ -127,7 +127,7 @@ ComfyUI/
 
 ### 2. 效率节点（🚀）
 
-移植自 [`efficiency-nodes-comfyui`](https://github.com/LucianoCirino/efficiency-nodes-comfyui)，加 `⚡` 前缀可与原版并存：
+参考 [`efficiency-nodes-comfyui`](https://github.com/LucianoCirino/efficiency-nodes-comfyui) 的加载 / 采样流程重写（界面与参数语义已按自己用法改过），加 `⚡` 前缀与原版区分：
 
 - 单模型、SDXL、DiT 三类加载器 / 采样器。
 - **DiT 相关 Baked VAE 默认 `"None"`**（内部哨兵同步），非 DiT 模型行为不变。
@@ -140,7 +140,7 @@ ComfyUI/
 ### 4. Prompt Studio（🎨）
 
 - **🎨 合并文本**：——最多 20 个 `forceInput` STRING 动态接口（接上自动追加下一个、断开自动清理），可调分隔符，输出「合并文本」(单值) 与「文本列表」(列表)。标点清理函数内联，自包含不依赖 ZML 插件。
-- **🎨 Prompt Studio 输出**（双 / 正向 / 反向）：移植自 Studio-Suite 的 iframe 提示词编辑器，用于可视化编辑复杂提示词，自带分组标签、历史、收藏、自动补全。
+- **🎨 Prompt Studio 输出**（双 / 正向 / 反向）：参考 Studio-Suite 的 iframe 提示词编辑器（接口、前端与命名已改写），用于可视化编辑复杂提示词，自带分组标签、历史、收藏、自动补全。
   > ⚠️ iframe 编辑器**禁止 `<script type="module">`**（会破坏 ComfyUI 的 combo 初始化）。翻译 / 自动补全等扩展必须用普通 `<script>`，并硬刷验证。
 
 ### 5. 预设系统（🎨 预设文本 + 预设管理器）
@@ -274,7 +274,7 @@ ComfyUI-WindMix/
 │           ├── autocomplete.js               # TextAreaAutoComplete 引擎
 │           ├── autocomplete.css              # 主页面下拉样式
 │           └── utils.js
-├── prompt_studio/                 # Studio-Suite 移植（后端包）
+├── prompt_studio/                 # Prompt Studio 后端包（起步于 Studio-Suite，已改写）
 │   ├── nodes.py                   # Prompt Studio 三个输出节点
 │   ├── api.py                     # WM_* 路由
 │   ├── model_info.py
@@ -299,21 +299,23 @@ ComfyUI-WindMix/
 
 ## 七、来源
 
-本插件是「收编」性质的集合：早期多数节点直接移植自下列开源项目，之后**已按自己的用法大量改写**（界面、持久化、路由、参数语义都动过，有的跟上游已经是两个东西），所以下表只用来标注**关键思路 / 代码的出处**，别拿它当"行为与上游一致"的依据。移植部分版权归原作者所有。
+本插件早期确实是「收编」思路 —— 把第三方节点搬进来，卸掉原插件也还能用。但**现在多数节点已经按自己的用法大幅改写**（界面、持久化、路由、参数语义全动过，有的跟上游已经是两个东西，比如 DiT 效率加载器、XY 输入的自有 DOM 界面、LoRA 配方分组），性质上更接近**参考**：借的是思路和关键流程，实现是自己重写的。
+
+所以下表标注的是**思路 / 代码的出处**，两个作用：说明这地方不是凭空来的、也方便你回头查上游文档。**别拿它当「行为与上游一致」或「能替代原插件」的依据。**
 
 | 上游项目 | 相关部分 |
 |---|---|
-| [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点、📊 XY Plot 引擎的起点 |
-| ComfyUI-Studio-Suite | 🎨 Prompt Studio（iframe 编辑器 + 节点 + 路由） |
-| [sd-webui-prompt-all-in-one](https://github.com/Physton/sd-webui-prompt-all-in-one)（Physton） | Prompt Studio iframe 的编辑器前端与词库体系 |
+| [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点、📊 XY Plot 的**思路起点**；加载/采样流程、XY 引擎均已改写，DiT 加载器与各 XY 输入的自有界面为本地实现 |
+| ComfyUI-Studio-Suite | 🎨 Prompt Studio 的**起步参照**（iframe 编辑器 + 节点 + 路由的形态）；接口、前端与节点命名已改写 |
+| [sd-webui-prompt-all-in-one](https://github.com/Physton/sd-webui-prompt-all-in-one)（Physton） | Prompt Studio iframe 的编辑器前端与词库体系的**参考** |
 | ComfyUI-ZML-Image | 🎨 合并文本（思路参考，代码自包含） |
-| ComfyUI-FRED-Nodes_v2 | 📦 名称加载器、🧩 Wildcard Concat |
+| ComfyUI-FRED-Nodes_v2 | 📦 名称加载器、🧩 Wildcard Concat（参考其参数形态，实现自包含） |
 
-移植代码请遵循各上游项目的原始许可；**分发或商用前请自行确认上游许可条款**。
+参考或沿用其代码的部分，版权归原作者，遵循各上游项目的原始许可；**分发或商用前请自行确认上游许可条款**。
 
 ---
 
 ## 八、许可
 
 本仓库自身的组织代码以 **MIT** 授权（见 `LICENSE`，如未附则视为待定）；
-自上游移植的部分版权归原作者，遵循其原始许可。
+参考或沿用上游思路 / 代码的部分，版权归原作者，遵循其原始许可。
