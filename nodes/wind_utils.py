@@ -518,7 +518,7 @@ def get_cache_numbers(node_name):
     vae_cache = int(model_cache_settings.get('vae', 1))
     ckpt_cache = int(model_cache_settings.get('ckpt', 1))
     lora_cache = int(model_cache_settings.get('lora', 1))
-    refn_cache = int(model_cache_settings.get('ckpt', 1))
+    refn_cache = int(model_cache_settings.get('refn', 1))
     return vae_cache, ckpt_cache, lora_cache, refn_cache,
 
 def print_last_helds(id=None):
