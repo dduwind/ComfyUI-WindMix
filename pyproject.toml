@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-windmix"
-version = "0.9.0"
+version = "0.9.1"
 description = "把常用的 ComfyUI 节点收进一个插件：效率加载/采样、XY Plot、LoRA Stack 配方分组、提示词预设与批量文本、Prompt Studio 编辑器等。"
 readme = "README.md"
 requires-python = ">=3.9"

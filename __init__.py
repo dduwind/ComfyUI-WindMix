@@ -56,7 +56,7 @@ import os
 
 # 版本号：与 pyproject.toml 的 [project] version 保持一致（ComfyUI-Manager 读 pyproject，
 # 本地排查时读这里，两处别写岔）。
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 
 NODE_CLASS_MAPPINGS = {}
 NODE_DISPLAY_NAME_MAPPINGS = {}
