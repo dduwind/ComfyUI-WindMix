@@ -35,7 +35,7 @@ class WindMix_PromptGroups:
     RETURN_NAMES = ("string", "combo")
     OUTPUT_IS_LIST = (True, True)
     FUNCTION = "execute"
-    CATEGORY = "⚡ WindMix/🧩 杂项"
+    CATEGORY = "⚡ WindMix/🎨 Prompt Studio"
     DESCRIPTION = "Split prompt into groups: by separator line (multi-line groups) or per-line (line mode = Easy-Use promptLine)."
 
     def execute(self, mode, separator, remove_empty_lines, prompt):
@@ -73,5 +73,5 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "WindMix_PromptGroups": "🧩 Prompt Groups",
+    "WindMix_PromptGroups": "🎨 Prompt Groups",
 }

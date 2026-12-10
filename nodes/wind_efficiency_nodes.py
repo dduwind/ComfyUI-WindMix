@@ -2818,7 +2818,7 @@ class Wind_SaveImageWithMetadata:
             "hidden": {"prompt": "PROMPT", "extra_pnginfo": "EXTRA_PNGINFO"},
         }
 
-    RETURN_TYPES, FUNCTION, OUTPUT_NODE, CATEGORY = (), "save_images", True, "⚡ WindMix/🧩 杂项"
+    RETURN_TYPES, FUNCTION, OUTPUT_NODE, CATEGORY = (), "save_images", True, "⚡ WindMix/🖼️ 图像"
 
     def save_images(self, 图像, 元数据保存格式="A1111数据+工作流",
                    保存路径="./WM/%Y-%m-%d", 文件名="WM-%H%M%S", 生成信息=None,
@@ -2913,7 +2913,7 @@ class Wind_SaveImageWithMetadata:
                 metadata.add_text(DEFAULT_TEXT_BLOCK_KEY, pos_for_block, zip=True)
 
             # 文件名撞车就往后挪位。
-            # 旧写法是「一张就不带序号」，而 🧩 Prompt Groups 那种批量是每段词各跑一次本
+            # 旧写法是「一张就不带序号」，而 🎨 Prompt Groups 那种批量是每段词各跑一次本
             # 节点（官方执行器按 list 逐元素重复下游节点），加速模型 8 步不到 1 秒就出两张，
             # 两次运行的 WM-%H%M%S 落在同一秒 → 后一张原地覆盖前一张：预览看到两张、盘上只剩最后一张。
             # 多张那条也顺手从 _1 改成 5 位补零，和官方 SaveImage 的序号风格一致。
@@ -2948,6 +2948,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "⚡ KSampler (Efficient)": "🚀 效率采样器",
     "⚡ KSampler Adv. (Efficient)": "🚀 效率采样器(高级)",
     "⚡ DiT Efficient Loader": "🚀 DiT 效率加载器",
-    "⚡ 保存图像": "🚀 保存图像",
+    "⚡ 保存图像": "🖼️ 保存图像",
 }
 

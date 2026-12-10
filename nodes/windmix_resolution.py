@@ -9,11 +9,11 @@ import torch
 
 class WindMix_Resolution:
     """
-    🧩 分辨率：通过 DOM UI 选择比例预设 / 自定义比例 / 自定义分辨率，
+    🖼️ 分辨率：通过 DOM UI 选择比例预设 / 自定义比例 / 自定义分辨率，
     输出 width、height 以及一个占位 LATENT（供下游节点直接使用）。
     """
 
-    CATEGORY = "⚡ WindMix/🧩 杂项"
+    CATEGORY = "⚡ WindMix/🖼️ 图像"
     FUNCTION = "run"
     RETURN_TYPES = ("INT", "INT", "LATENT")
     RETURN_NAMES = ("width", "height", "latent")
@@ -41,5 +41,5 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "WindMix_Resolution": "🧩 分辨率",
+    "WindMix_Resolution": "🖼️ 分辨率",
 }

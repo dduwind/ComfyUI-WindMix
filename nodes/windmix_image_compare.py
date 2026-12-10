@@ -57,7 +57,7 @@ class WMImageCompare:
     an automatic previous-vs-current comparison without saving anything. One
     frame = one thumbnail (a 9-image XY run appends 9, not 1).
 
-    Branded WM_ instead of Flex_, lives under the 杂项 (misc) category.
+    Branded WM_ instead of Flex_, lives under the 🖼️ 图像 (image) category.
 
     NOTE: deliberately does NOT inherit from ComfyUI's built-in PreviewImage.
     The aki-v3 node tree special-cases PreviewImage/SaveImage subclasses into the
@@ -87,7 +87,7 @@ class WMImageCompare:
     RETURN_TYPES = ()
     FUNCTION = "compare_images_preview"
     OUTPUT_NODE = True
-    CATEGORY = "⚡ WindMix/🧩 杂项"
+    CATEGORY = "⚡ WindMix/🖼️ 图像"
 
     def compare_images_preview(self, images, filename_prefix="wm_compare/comparison",
                                history_max=20, image_b=None, prompt=None,
@@ -206,4 +206,4 @@ async def wm_compare_hist_clear(request):
 
 
 NODE_CLASS_MAPPINGS = {"WM Image Compare": WMImageCompare}
-NODE_DISPLAY_NAME_MAPPINGS = {"WM Image Compare": "🧩 图像对比"}
+NODE_DISPLAY_NAME_MAPPINGS = {"WM Image Compare": "🖼️ 图像对比"}

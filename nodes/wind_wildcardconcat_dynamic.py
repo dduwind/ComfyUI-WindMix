@@ -174,7 +174,7 @@ class Wind_WildcardConcat_Dynamic(ComfyNodeABC):
     RETURN_TYPES = ("STRING", "STRING")
     RETURN_NAMES = ("result", "help")
     FUNCTION = "concat"
-    CATEGORY = "⚡ WindMix/🧩 杂项"
+    CATEGORY = "⚡ WindMix/🎨 Prompt Studio"
 
     def concat(self, wildcards_dir: str, string_delimiter: str, prefix: str, rows_json: str):
         base_dir = wildcards_dir or _wildcards_dir()
@@ -298,5 +298,5 @@ NODE_CLASS_MAPPINGS = {
     "Wind_WildcardConcat_Dynamic": Wind_WildcardConcat_Dynamic
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
-    "Wind_WildcardConcat_Dynamic": "🧩 Wildcard Concat (Dynamic)"
+    "Wind_WildcardConcat_Dynamic": "🎨 Wildcard Concat (Dynamic)"
 }
