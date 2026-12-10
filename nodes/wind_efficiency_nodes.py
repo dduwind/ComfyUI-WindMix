@@ -92,7 +92,7 @@ sys.path.remove(comfy_dir)
 # Append my_dir to sys.path & import files
 sys.path.append(my_dir)
 from .wind_utils import *
-from .py import bnk_adv_encode
+from . import windmix_adv_encode
 sys.path.remove(my_dir)
 
 from comfy import samplers
@@ -387,18 +387,18 @@ def encode_prompts(positive_prompt, negative_prompt, token_normalization, weight
     if return_type in ["base", "both"]:
         clip = CLIPSetLastLayer().set_last_layer(clip, clip_skip)[0]
 
-        positive_encoded = bnk_adv_encode.AdvancedCLIPTextEncode().encode(clip, positive_prompt, token_normalization, weight_interpretation)[0]
-        negative_encoded = bnk_adv_encode.AdvancedCLIPTextEncode().encode(clip, negative_prompt, token_normalization, weight_interpretation)[0]
+        positive_encoded = windmix_adv_encode.AdvancedCLIPTextEncode().encode(clip, positive_prompt, token_normalization, weight_interpretation)[0]
+        negative_encoded = windmix_adv_encode.AdvancedCLIPTextEncode().encode(clip, negative_prompt, token_normalization, weight_interpretation)[0]
 
     # Process refiner encodings if needed
     if return_type in ["refiner", "both"] and is_sdxl and refiner_clip and refiner_clip_skip and ascore:
         refiner_clip = CLIPSetLastLayer().set_last_layer(refiner_clip, refiner_clip_skip)[0]
 
-        refiner_positive_encoded = bnk_adv_encode.AdvancedCLIPTextEncode().encode(refiner_clip, positive_prompt, token_normalization, weight_interpretation)[0]
-        refiner_positive_encoded = bnk_adv_encode.AddCLIPSDXLRParams().encode(refiner_positive_encoded, empty_latent_width, empty_latent_height, ascore[0])[0]
+        refiner_positive_encoded = windmix_adv_encode.AdvancedCLIPTextEncode().encode(refiner_clip, positive_prompt, token_normalization, weight_interpretation)[0]
+        refiner_positive_encoded = windmix_adv_encode.AddCLIPSDXLRParams().encode(refiner_positive_encoded, empty_latent_width, empty_latent_height, ascore[0])[0]
 
-        refiner_negative_encoded = bnk_adv_encode.AdvancedCLIPTextEncode().encode(refiner_clip, negative_prompt, token_normalization, weight_interpretation)[0]
-        refiner_negative_encoded = bnk_adv_encode.AddCLIPSDXLRParams().encode(refiner_negative_encoded, empty_latent_width, empty_latent_height, ascore[1])[0]
+        refiner_negative_encoded = windmix_adv_encode.AdvancedCLIPTextEncode().encode(refiner_clip, negative_prompt, token_normalization, weight_interpretation)[0]
+        refiner_negative_encoded = windmix_adv_encode.AddCLIPSDXLRParams().encode(refiner_negative_encoded, empty_latent_width, empty_latent_height, ascore[1])[0]
 
     # Return results based on return_type
     if return_type == "base":
@@ -2760,7 +2760,7 @@ class Wind_DiTEfficientLoader:
             model, clip = comfy.sd.load_lora_for_models(model, clip, lora, lm_str, lc_str)
 
         # 6) Encode prompts using ComfyUI's native CLIPTextEncode path.
-        #    This bypasses encode_prompts / bnk_adv_encode, which were designed for
+        #    This bypasses encode_prompts / windmix_adv_encode, which were designed for
         #    SD1.5/SDXL advanced weighting and can subtly alter DiT conditioning.
         positive_encoded = CLIPTextEncode().encode(clip, positive)[0]
         negative_encoded = CLIPTextEncode().encode(clip, negative)[0]

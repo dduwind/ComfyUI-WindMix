@@ -3,9 +3,9 @@
 # be uninstalled.
 #
 # Checkpoint / UNET loaders by name (ported from an external name-loader plugin):
-#   - WindMix_CheckpointLoaderWithName  (WindMix_ModelLoaderWithName.py)
-#   - WindMix_UNETLoaderWithName        (WindMix_ModelLoaderWithName.py)
-#   - Wind_WildcardConcat_Dynamic    (Wind_WildcardConcat_Dynamic.py + web/wind_wildcard_concat.js)
+#   - WindMix_CheckpointLoaderWithName  (windmix_modelloaderwithname.py)
+#   - WindMix_UNETLoaderWithName        (windmix_modelloaderwithname.py)
+#   - Wind_WildcardConcat_Dynamic    (wind_wildcardconcat_dynamic.py + web/wind_wildcard_concat.js)
 #
 # 第二批，来自 ComfyUI-CRT-Nodes：
 #   - FancyTimerNode 已删除（用户改用顶栏的 Execution Timer 胶囊）。
@@ -13,7 +13,7 @@
 #     web/windmix_timer_widget.js —— 胶囊仍然要那份 DS-Digital 字体。
 #
 # Own additions (not lifted from other plugins):
-#   - WindMix_PromptGroups  (WindMix_PromptGroups.py) — promptLine-style batch
+#   - WindMix_PromptGroups  (windmix_promptgroups.py) — promptLine-style batch
 #     prompt node, but groups are split by an explicit separator line ("---")
 #     so one group may span multiple lines/paragraphs.
 #
@@ -37,15 +37,16 @@
 #     model_set_loader：分别选 unet/clip/vae，委托原生 UNETLoader/CLIPLoader/VAELoader
 #     一次性输出 MODEL+CLIP+VAE，每槽位支持 [none]，支持 GGUF 与 dtype。
 #   - All XY-Plot nodes (⚡ XY Plot / LoRA Plot + 📊 XY 输入: LoRA/UNet/UNet2/Checkpoint)
-#     live in the `nodes/xy/` subpackage, imported via the "xy" entry in
-#     NODE_MODULES below. The stitched grid is exposed by the KSampler nodes'
-#     "XY Plot" output pin (the old standalone ⚡ XY 图表拼接 node was removed).
+#     live in nodes/windmix_xy_plot_nodes.py (plot engine) + nodes/windmix_xy_inputs.py (axes),
+#     both imported directly in NODE_MODULES below. The stitched grid is exposed
+#     by the KSampler nodes' "XY Plot" output pin (the old standalone
+#     ⚡ XY 图表拼接 node was removed).
 #   - ⚡prompt studio 合并文本 (NEW, windmix_merge_text.py) — 参考 ComfyUI-ZML-Image 的
 #     ZML_MergeText：最多 20 个 forceInput STRING 动态接口 + 可调分隔符，输出
 #     「合并文本」(单值) 与「文本列表」(列表)；标点清理函数内联，自包含不依赖 ZML 插件。
 #     归类到 ⚡ WindMix/🎨 Prompt Studio。
-#   - wind_efficiency_nodes.py needs its sibling `py/` subpackage and
-#     wind_utils.py (both copied alongside it), imported as part of the
+#   - wind_efficiency_nodes.py needs its siblings wind_utils.py and
+#     windmix_adv_encode.py (all flat in `nodes/`), imported as part of the
 #     `nodes` package. Renamed from the upstream `efficiency_nodes`/`tsc_utils`
 #     to avoid a sys.modules collision with the original efficiency-nodes-comfyui
 #     plugin (which keeps those bare module names).
@@ -62,11 +63,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {}
 
 # Only the node modules we want to keep.
 NODE_MODULES = [
-    "WindMix_ModelLoaderWithName",
-    "Wind_WildcardConcat_Dynamic",
-    "WindMix_PromptGroups",
+    "windmix_modelloaderwithname",
+    "wind_wildcardconcat_dynamic",
+    "windmix_promptgroups",
     "wind_efficiency_nodes",
-    "xy",
+    "windmix_xy_plot_nodes",
     "windmix_lora_nodes",
     "windmix_xy_inputs",
     "windmix_model_set_loader",

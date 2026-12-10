@@ -31,7 +31,7 @@
 #       行是[手柄/开关/名称/删除]、可多选浏览弹窗，数据落在隐藏的 `ckpt_data` 控件。
 #       输出 ("Checkpoint", [(ckpt名, None, None), ...])——对齐上游 Efficiency Nodes
 #       的 XY Input: Checkpoint 契约；clip_skip/vae 留 None 表示沿用效率加载器的值。
-#       （老版 ⚡ XY Input: UNet Model 已从 xy_plot_nodes.py 删除，它的 DiT Model 轴
+#       （老版 ⚡ XY Input: UNet Model 已从 windmix_xy_plot_nodes.py 删除，它的 DiT Model 轴
 #        功能由 UNet 覆盖，这个名字腾出来给了 Checkpoint。）
 #
 # 持久化：两个节点各用一个隐藏 STRING 控件存放 JSON（前端负责读写），ComfyUI 自动序列化。
