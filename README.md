@@ -1,20 +1,18 @@
 # ComfyUI-WindMix
 
-为 **Anima / Z-Image / Krea-2** 等新一代模型准备的一套效率节点。取向只有一条：**能用更少的节点解决的，就不让你多连一根线**。
+为 **Anima / Z-Image / Krea-2 / MOSS / Qwen2.1** 等新一代模型准备的一套效率节点。取向只有一条：**能用更少的节点解决的，就不让你多连一根线**。
 
 **它干的六件事** —— 少节点出图（加载 / 采样 / 保存一条链）· XY 测试（LoRA、diffusion_models 换轴对比）· 提示词管理（分类存放、可视化编辑）· LoRA 画风配方（含强度 / 开关 / tag，跨工作流复用）· 批量提示词（一行一张）· 出图对比（多图并排，历史自动累积）。
-
-全部挂在 `⚡ WindMix` 根菜单下，顺带避开与其他插件的重名。
 
 ## 核心功能
 
 ### 1. DiT效率加载器 —— 自动匹配 CLIP 与 VAE
 
-覆盖 **Anima / Z-Image / Krea-2** 等新模型的加载，自动选择对应的 **CLIP 与 VAE**，不必再手工对照搭配。配套采样器与保存节点把「加载 → 采样 → 保存」收进同一条链路，少接一堆线，出图更快、更省显存。
+覆盖 **Anima / Z-Image / Krea-2 / MOSS / Qwen2.1** 等新模型的加载，自动选择对应的 **CLIP 与 VAE**，不必再手工对照搭配。配套采样器与保存节点把「加载 → 采样 → 保存」收进同一条链路，少接一堆线，出图更快、更省显存。
 
 ### 2. XY 工作流 —— LoRA / diffusion_models 直观对比
 
-面向 Anima / Z-Image / Krea-2 的 XY 测试工作流，用于批量测试 **LoRA** 与 **diffusion_models** 的不同组合。XY 结果可直接接入 `🧩 图像对比`，多张结果并排展示，效果差异一眼就能看出；跑完一整轮 XY，每张都会累积进对比节点的历史，任挑两张都能对着看。
+面向 Anima / Z-Image / Krea-2 / MOSS / Qwen2.1 的 XY 测试工作流，用于批量测试 **LoRA** 与 **diffusion_models** 的不同组合。XY 结果可直接接入 `🧩 图像对比`，多张结果并排展示，效果差异一眼就能看出；跑完一整轮 XY，每张都会累积进对比节点的历史，任挑两张都能对着看。
 
 `📊 XY 输入: LoRA` 每一行 LoRA 都带一个 **tag 输入框**：选中 LoRA 时**自动填入触发词**，读的是 **LoRA Manager 的 metadata** —— 即 LoRA Manager 为每个 LoRA 生成的同名 `<LoRA名>.metadata.json`（取其 `civitai.trainedWords`），本插件不联网、只读这份文件。出图时该 tag **自动拼进正向提示词**，换轴对比不用再手工改提示词，每格都自带对应 LoRA 的触发词。
 
@@ -84,13 +82,13 @@ ComfyUI/
 ### 依赖
 
 - 核心节点只依赖 ComfyUI 自带能力，**无需额外 pip 包**。
-- `🚀 DiT 效率加载器` / `📊 XY 输入: UNet2` 处理 DiT 模型（Anima / Z-Image / Krea-2 等）时，需要 模型等加载后端已就绪——沿用上游 efficiency 的加载逻辑。
+- `🚀 DiT 效率加载器` / `📊 XY 输入: UNet2` 处理 DiT 模型（Anima / Z-Image / Krea-2 / MOSS / Qwen2.1 等）时，需要 模型等加载后端已就绪——沿用上游 efficiency 的加载逻辑。
 
 ---
 
 ## 二、节点总览
 
-共 27 个节点，按 `⚡ WindMix` 下的子菜单归类。
+共 25 个节点，按 `⚡ WindMix` 下的子菜单归类。
 
 | 分类 | 显示名 | 类名 | 说明 |
 |---|---|---|---|
@@ -101,7 +99,7 @@ ComfyUI/
 | 🚀 效率节点 | 🚀 XL 效率加载器 | `⚡ Efficient Loader` | 参考 efficiency 的加载流程重写，`⚡` 前缀与原版区分 |
 | 🚀 效率节点 | 🚀 效率采样器 | `⚡ KSampler (Efficient)` | — |
 | 🚀 效率节点 | 🚀 效率采样器(高级) | `⚡ KSampler Adv. (Efficient)` | — |
-| 🚀 效率节点 | 🚀 DiT 效率加载器 | `⚡ DiT Efficient Loader` | 加载分离文件 DiT 模型（Anima / Z-Image / ZiB / Krea-2 等） |
+| 🚀 效率节点 | 🚀 DiT 效率加载器 | `⚡ DiT Efficient Loader` | 加载分离文件 DiT 模型（Anima / Z-Image / ZiB / Krea-2 / MOSS / Qwen2.1 等） |
 | 🚀 效率节点 | 🚀 保存图像 | `⚡ 保存图像` | 带 XY Plot 拼接输出 pin 的保存节点 |
 | 🚀 效率节点 | 🚀 模型组合加载器 | `⚡ Model Set Loader` | 分别选 unet/clip/vae，一次输出 MODEL+CLIP+VAE，每槽支持 `[none]` |
 | 🎨 Prompt Studio | 🎨 合并文本 | `⚡ Prompt Studio Merge Text` | 最多 20 个动态 STRING 输入 + 可调分隔符 |
@@ -111,7 +109,6 @@ ComfyUI/
 | 🎨 Prompt Studio | 🎨 Prompt Studio 反向输出 | `WMPromptNegativeOutput` | 同上，只输出反向 |
 | 📊 xy图表 | 📊 XY 图表 | `⚡ XY Plot` | XY Plot 引擎，输出拼接网格图 |
 | 📊 xy图表 | 📊 XY 输入: LoRA 图表 | `⚡ XY Input: LoRA Plot` | LoRA 轴专用图表变体 |
-| 📊 xy图表 | ~~📊 XY 输入: UNet模型~~ | `⚡ XY Input: UNet Model` | 已删除，功能并入 `WindMixUNetXY` |
 | 📊 xy图表 | 📊 XY 输入: LoRA | `WindMixLoraXY` | LoRA 轴（行 UI、配方分组、tag 自动填） |
 | 📊 xy图表 | 📊 XY 输入: UNet | `WindMixUNetXY` | UNet/DiT 轴（卡片行 UI + 文件夹浏览弹窗） |
 | 📊 xy图表 | 📊 XY 输入: UNet2 | `WindMixUNet2XY` | UNet/DiT 轴（外部 MODEL 对象接入，动态接口） |
@@ -174,7 +171,8 @@ ComfyUI/
 由 `⚡ XY Plot` 引擎驱动，配合各类「XY 输入」节点生成参数网格图：
 
 - **📊 XY 输入: LoRA**（`WindMixLoraXY`）：WindMix 自有版本，行 UI 用 DOM 渲染（与 LoRA Stack 同一套界面），数据存隐藏字段 `lora_data`，支持 ⠿ 手柄拖动排序、配方分组、tag 自动填；产出 4 元组 `(名称, 模型强度, 1.0, tag)`，tag 自动拼入正提示词，默认第一格是「无 LoRA 基线」。XL 效率加载器和 DiT 效率加载器两条路都走得通。
-- **📊 XY 输入: UNet**：按 UNet 模型换轴，带文件夹筛选 UI（根目录 `""` 语义 = 全部）。- **📊 XY 输入: UNet2**：**外部 MODEL 对象**接入版——`model1..model20` 动态接口（接上 modelN 自动出现 modelN+1），可接单模型或**融合模型**（两个及以上模型经融合节点输出的对象，非本地文件）。
+- **📊 XY 输入: UNet**：按 UNet 模型换轴，带文件夹筛选 UI（根目录 `""` 语义 = 全部）。
+- **📊 XY 输入: UNet2**：**外部 MODEL 对象**接入版——`model1..model20` 动态接口（接上 modelN 自动出现 modelN+1），可接单模型或**融合模型**（两个及以上模型经融合节点输出的对象，非本地文件）。
   - 须接 **🚀 DiT 效率加载器**（`is_dit=True`）。
   - 已对齐按名加载路径：融合模型自动继承 Loader 的 **LoRA** 与 **shift**（注入前先克隆模型，避免污染原始对象或在网格多格间叠加权重）。
   - ⚠️ 融合模型须与 Loader 同 family（同 CLIP/VAE 类型），否则编码 / 解码维度不匹配会畸形。
@@ -212,36 +210,7 @@ ComfyUI/
 
 ---
 
-## 四、HTTP API 路由
-
-### `api.py`（预设管理器 / 模型列表）
-
-| 方法 | 路由 | 用途 |
-|---|---|---|
-| GET | `/windmix/lora_metadata` | 读取 LoRA `metadata.json`（供 tag 自动填充） |
-| GET | `/windmix/loras` | 列出可用 LoRA（支持按文件夹筛选） |
-| GET | `/windmix/unets` | 列出可用 UNet 模型 |
-| GET | `/windmix/preset_text/presets` | 读取预设树（支持过滤） |
-| POST | `/windmix/preset_text/presets` | 预设增删改 / 排序 / 移动 / 导入 / 复制 / 分类管理 |
-| POST | `/windmix/preset_text/image` | 上传卡片缩略图（按卡片名命名） |
-| GET | `/windmix/preset_text/image` | 读取缩略图 |
-
-### `nodes/`（节点自带）
-
-| 方法 | 路由 | 来源节点 |
-|---|---|---|
-| GET | `/windmix/font/{filename}` | ⏱ 执行计时胶囊（提供 `Font/` 里的字体） |
-| GET | `/wildmix/wildcards/files` | 🧩 Wildcard Concat (Dynamic) |
-| GET | `/wildmix/wildcards/lines` | 🧩 Wildcard Concat (Dynamic) |
-| POST | `/wm_compare/save` | 🧩 图像对比（历史图另存到 output，支持 `subfolder`） |
-| POST | `/wm_compare/hist/delete` | 🧩 图像对比（删历史里的一张） |
-| POST | `/wm_compare/hist/clear` | 🧩 图像对比（清空历史） |
-
-
-
----
-
-## 五、目录结构
+## 四、目录结构
 
 ```
 ComfyUI-WindMix/
@@ -264,7 +233,7 @@ ComfyUI-WindMix/
 │   ├── windmix_image_compare.py            # 🧩 图像对比
 │   ├── windmix_xy_inputs.py                # 📊 XY 输入: LoRA / UNet / UNet2 / Checkpoint
 │   ├── xy/                                 # XY 子包
-│   │   └── xy_plot_nodes.py                # 📊 XY 图表 + LoRA 图表（老版 XY Input: LoRA / UNet Model 已删除）
+│   │   └── xy_plot_nodes.py                # 📊 XY 图表 + LoRA 图表
 │   └── py/                                 # 底层支撑库：提示词加权编码（不注册节点）
 ├── web/                           # 前端扩展 —— ⚠️ 只有「必须进主页面」的代码放这里
 │   ├── windmix_*.js               # 各节点前端（每个节点模块配套一个 .js）
@@ -293,7 +262,7 @@ ComfyUI-WindMix/
 
 ---
 
-## 六、常见问题
+## 五、常见问题
 
 1. **XY 换轴前先确认线路**：`📊 XY 输入: UNet` / `UNet2` 必须接 `🚀 DiT 效率加载器` 的 MODEL 输出；融合模型还必须与该加载器同 family（同 CLIP / VAE 类型），否则编码 / 解码维度不匹配，出图被拉花。典型报错 `mat1 and mat2 shapes cannot be multiplied` 基本就是这一条。
 2. **改了代码怎么才生效**：只动前端（`web/*.js`）的，刷新页面就够；稳妥起见用 `Ctrl+F5`，或 F12 → Network 勾上 `Disable cache`（硬刷快捷键被别的软件占用时用这个）。只要碰了 `*.py`、`api.py` 或新增了 HTTP 路由，**必须重启 ComfyUI**，刷页面没用 —— 症状就是"改了但界面毫无变化"。
@@ -301,11 +270,9 @@ ComfyUI-WindMix/
 
 ---
 
-## 七、来源
+## 六、来源
 
-本插件早期确实是「收编」思路 —— 把第三方节点搬进来，卸掉原插件也还能用。但**现在多数节点已经按自己的用法大幅改写**（界面、持久化、路由、参数语义全动过，有的跟上游已经是两个东西，比如 DiT 效率加载器、XY 输入的自有 DOM 界面、LoRA 配方分组），性质上更接近**参考**：借的是思路和关键流程，实现是自己重写的。
-
-所以下表标注的是**思路 / 代码的出处**，两个作用：说明这地方不是凭空来的、也方便你回头查上游文档。**别拿它当「行为与上游一致」或「能替代原插件」的依据。**
+节点大多**参考了一些大佬的思路**，界面、持久化、路由、参数语义都按自己的用法改过，有的跟上游已经是两个东西（比如 DiT 效率加载器、XY 输入的自有 DOM 界面、LoRA 配方分组）。下表只标**思路 / 代码的出处**，方便回头查上游文档；**别拿它当「行为与上游一致」或「能替代原插件」的依据。**
 
 | 上游项目 | 相关部分 |
 |---|---|
@@ -319,7 +286,7 @@ ComfyUI-WindMix/
 
 ---
 
-## 八、许可
+## 七、许可
 
 本仓库自身的组织代码以 **MIT** 授权（见 `LICENSE`，如未附则视为待定）；
 参考或沿用上游思路 / 代码的部分，版权归原作者，遵循其原始许可。
