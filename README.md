@@ -220,9 +220,9 @@ ComfyUI-WindMix/
 ├── README.md
 ├── .gitignore
 ├── nodes/
-│   ├── WindMix_ModelLoaderWithName.py      # 📦 Checkpoint / UNET Loader With Name
-│   ├── WindMix_PromptGroups.py             # 🧩 Prompt Groups
-│   ├── Wind_WildcardConcat_Dynamic.py      # 🧩 Wildcard Concat
+│   ├── windmix_modelloaderwithname.py      # 📦 Checkpoint / UNET Loader With Name
+│   ├── windmix_promptgroups.py             # 🧩 Prompt Groups
+│   ├── wind_wildcardconcat_dynamic.py      # 🧩 Wildcard Concat
 │   ├── wind_efficiency_nodes.py            # 🚀 效率 / DiT 加载采样器
 │   ├── wind_utils.py                       # 工具函数库：模型/VAE/LoRA 加载与缓存、tensor 转换、日志着色
 │   ├── windmix_lora_nodes.py               # 🎛️ LoRA Stack / Loader
@@ -232,9 +232,9 @@ ComfyUI-WindMix/
 │   ├── windmix_resolution.py               # 🧩 分辨率
 │   ├── windmix_image_compare.py            # 🧩 图像对比
 │   ├── windmix_xy_inputs.py                # 📊 XY 输入: LoRA / UNet / UNet2 / Checkpoint
-│   ├── xy/                                 # XY 子包
-│   │   └── xy_plot_nodes.py                # 📊 XY 图表 + LoRA 图表
-│   └── py/                                 # 底层支撑库：提示词加权编码（不注册节点）
+│   ├── windmix_xy_plot_nodes.py            # 📊 XY 图表 + LoRA 图表
+│   ├── windmix_adv_encode.py               # 底层库：提示词加权编码（不注册节点）
+│   └── node_settings.json                  # 各节点的模型缓存数量配置
 ├── web/                           # 前端扩展 —— ⚠️ 只有「必须进主页面」的代码放这里
 │   ├── windmix_*.js               # 各节点前端（每个节点模块配套一个 .js）
 │   └── js/
@@ -272,12 +272,12 @@ ComfyUI-WindMix/
 
 ## 六、来源
 
-节点大多**参考了一些大佬的思路**，界面、持久化、路由、参数语义都按自己的用法改过，有的跟上游已经是两个东西（比如 DiT 效率加载器、XY 输入的自有 DOM 界面、LoRA 配方分组）。下表只标**思路 / 代码的出处**，方便回头查上游文档；**别拿它当「行为与上游一致」或「能替代原插件」的依据。**
+有些节点参考了大佬的思路，有些是借鉴并改进了界面、持久化、路由、参数语义等。
 
 | 上游项目 | 相关部分 |
 |---|---|
-| [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点、📊 XY Plot 的**思路起点**；加载/采样流程、XY 引擎均已改写，DiT 加载器与各 XY 输入的自有界面为本地实现 |
-| ComfyUI-Studio-Suite | 🎨 Prompt Studio 的**起步参照**（iframe 编辑器 + 节点 + 路由的形态）；接口、前端与节点命名已改写 |
+| [efficiency-nodes-comfyui](https://github.com/LucianoCirino/efficiency-nodes-comfyui)（Luciano Cirino） | 🚀 效率节点、📊 XY Plot：参考并改进，适配现在主流 DiT 模型 |
+| ComfyUI-Studio-Suite | 🎨 Prompt Studio 的**起步参照**（iframe 编辑器 + 节点 + 路由的形态） |
 | [sd-webui-prompt-all-in-one](https://github.com/Physton/sd-webui-prompt-all-in-one)（Physton） | Prompt Studio iframe 的编辑器前端与词库体系的**参考** |
 | ComfyUI-ZML-Image | 🎨 合并文本（思路参考，代码自包含） |
 | ComfyUI-FRED-Nodes_v2 | 📦 名称加载器、🧩 Wildcard Concat（参考其参数形态，实现自包含） |
