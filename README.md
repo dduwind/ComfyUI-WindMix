@@ -10,11 +10,15 @@
 
 覆盖 **Anima / Z-Image / Krea-2 / MOSS / Qwen2.1** 等新模型的加载，自动选择对应的 **CLIP 与 VAE**，不必再手工对照搭配。配套采样器与保存节点把「加载 → 采样 → 保存」收进同一条链路，少接一堆线，出图更快、更省显存。
 
+<p align="center"><img src="example_workflows/images/dit-loader-sampler.png" alt="DiT 效率加载器 + 效率采样器连线" width="620"></p>
+
 ### 2. XY 工作流 —— LoRA / diffusion_models 直观对比
 
 面向 Anima / Z-Image / Krea-2 / MOSS / Qwen2.1 的 XY 测试工作流，用于批量测试 **LoRA** 与 **diffusion_models** 的不同组合。XY 结果可直接接入 `🧩 图像对比`，多张结果并排展示，效果差异一眼就能看出；跑完一整轮 XY，每张都会累积进对比节点的历史，任挑两张都能对着看。
 
 `📊 XY 输入: LoRA` 每一行 LoRA 都带一个 **tag 输入框**：选中 LoRA 时**自动填入触发词**，读的是 **LoRA Manager 的 metadata** —— 即 LoRA Manager 为每个 LoRA 生成的同名 `<LoRA名>.metadata.json`（取其 `civitai.trainedWords`），本插件不联网、只读这份文件。出图时该 tag **自动拼进正向提示词**，换轴对比不用再手工改提示词，每格都自带对应 LoRA 的触发词。
+
+<p align="center"><img src="example_workflows/images/xy-workflow.png" alt="XY 图表 + XY 输入 LoRA / UNet 组合" width="620"></p>
 
 ### 3. 预设文本管理器 —— 提示词复用 + 批量出图
 
@@ -26,6 +30,14 @@
 > 3. 「可选输入」接了另一个开了批量的预设文本时，上游那几条排在本节点各行**之前、各自独立成批**（P1、P2、Q1、Q2、Q3），不会乘积式地重复（不是 上游条数 × 本节点行数 张）。
 >
 > `🧩 Prompt Groups` 节点保留，仍可用于「一段多行文本按分隔行/逐行切组」的场景；旧的「分隔符 `,\n---\n` + Prompt Groups separator」两步走法照常生效，只是不再必要。
+
+节点内直接勾选文本行、开批量模式：
+
+<p align="center"><img src="example_workflows/images/preset-text-panel.png" alt="预设文本节点：批量模式与文本行勾选" width="420"></p>
+
+预设管理器按分类存放、卡片式浏览，几百条提示词也能快速定位：
+
+<p align="center"><img src="example_workflows/images/preset-manager.png" alt="预设文本管理器：分类 + 卡片视图" width="760"></p>
 
 ### 4. LoRA 加载器 · 配方分组（Recipe Groups）
 
@@ -40,10 +52,26 @@
 
 配套 `🎛️ LoRA Loader (Model Only)` 仅把这套 LoRA 打到 `MODEL`（不动 CLIP），`📊 XY 输入: LoRA` 也复用同一套界面做换轴对比。
 
+节点内的配方分组（整体启停、强度条、tag 汇总）：
+
+<p align="center"><img src="example_workflows/images/lora-stack-panel.png" alt="LoRA Stack 配方分组" width="420"></p>
+
+`Add LoRA` 弹窗按文件夹浏览，带缩略图与配方目录：
+
+<p align="center"><img src="example_workflows/images/lora-browser.png" alt="Add LoRA 弹窗：文件夹浏览 + 配方目录" width="620"></p>
+
 ### 5. 图像对比 —— 出图对比 + 跨执行历史
 
 `🧩 图像对比` 用来比"这张 vs 那张"：两块输入口（可选第二路），滑块分割 / 差值模式 / 缩放平移看差异。
 最有用的地方是**跨执行累积** —— 每次出图都会自动存进 `temp` 历史，**默认就把上一张拿来跟这一张比**，改提示词、换参数、跑 XY 都不用再手动拼图；攒到 `history_max`（默认 20 张）从最旧的开始丢，看够了点 `Clear Hist` 清掉。详细规则见「三、模块说明 → 7. 杂项」里的小节。
+
+<p align="center"><img src="example_workflows/images/image-compare.png" alt="图像对比：缩略图历史 + 并排对比" width="460"></p>
+
+### 6. 执行计时胶囊 —— 一眼看到出图耗时
+
+画布右下角的悬浮计时胶囊，从点队列那一刻起跳，出图完成定格，七段数码管实时显示 `分:秒:百分秒`。拖动即换位置，点开还有每次出图的耗时明细（当前 / 平均 / 最佳 + 单节点分段），不用再去翻日志。
+
+<p align="center"><img src="example_workflows/images/timer-capsule.png" alt="执行计时胶囊" width="200"></p>
 
 ---
 
