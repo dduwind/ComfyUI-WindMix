@@ -1642,7 +1642,16 @@ function _wmRejectPresetDataLink(node, appInst, slot, linkId, linkInfo) {
                 if (i >= 0) arr.splice(i, 1);
             }
         }
-        delete appInst.graph.links[id];
+        // 新版前端 graph.links 是响应式 Proxy：直接 `delete proxy[id]` 会触发
+        // deleteProperty trap 返回 false，严格模式下抛 TypeError、中止整个工作流加载。
+        // 优先走 LiteGraph 官方 removeLink（一并清 origin/target 引用）；
+        // 万一它也踩到 Proxy，用 Reflect.deleteProperty 兜底（返回布尔值、不抛错）。
+        try {
+            if (typeof appInst.graph.removeLink === "function") appInst.graph.removeLink(id);
+            else Reflect.deleteProperty(appInst.graph.links, id);
+        } catch (e) {
+            try { Reflect.deleteProperty(appInst.graph.links, id); } catch (e2) {}
+        }
     }
     // 清掉 widget 上的 link 引用
     if (node.widgets) {
@@ -1651,6 +1660,33 @@ function _wmRejectPresetDataLink(node, appInst, slot, linkId, linkInfo) {
     }
     // 断开该 input（若存在）
     try { if (slot != null && node.disconnectInput) node.disconnectInput(slot); } catch (e) { /* 可能已不存在 */ }
+}
+
+// 移除 preset_text_data 被前端/Nodes2.0 自动生成的连接点。
+// 那个口是内部 JSON 存储，本不该暴露成可连线 input；它和「可选输入」挤在同一行，
+// 看起来像两个口叠在一起，用户想接文本却点中它 → 守卫拒绝 → 接线老失败。
+// 只移除 input 条目，不碰 node.widgets 里的 widget 本体与 value —— execute 照常收到数据。
+function _wmRemovePresetDataInput(node) {
+    const inputs = node.inputs;
+    if (!inputs || !inputs.length) return 0;
+    let removed = 0;
+    // 倒序移除，避免索引错位
+    for (let i = inputs.length - 1; i >= 0; i--) {
+        const inp = inputs[i];
+        const w = inp && inp.widget;
+        const isData = (w && w.name === DATA_WIDGET) ||
+                       (inp && (inp.name === DATA_WIDGET || inp.label === DATA_WIDGET));
+        if (!isData) continue;
+        try { if (inp.link != null && node.disconnectInput) node.disconnectInput(i); } catch (e) {}
+        try {
+            if (typeof node.removeInput === "function") node.removeInput(i);
+            else inputs.splice(i, 1);           // 老版兜底
+            removed++;
+        } catch (e) {
+            try { inputs.splice(i, 1); removed++; } catch (e2) {}
+        }
+    }
+    return removed;
 }
 
 // 彻底隐藏 preset_text_data 存储 widget（输入框 + nodes2.0 自动生成的连接点）。
@@ -1703,6 +1739,8 @@ function _wmHidePresetDataWidget(node) {
             _el = _el.parentElement;
         }
     }
+    // 顺带移除它自动生成的连接点（新建节点时机）
+    try { _wmRemovePresetDataInput(node); } catch (e) {}
     try { if (app && app.graph) app.graph.setDirtyCanvas(true, true); } catch (e) {}
 }
 
@@ -1868,8 +1906,16 @@ function patchNodeType(nodeType) {
 
     const origConf = nodeType.prototype.onConfigure;
     nodeType.prototype.onConfigure = function (config) {
-        const r = origConf ? origConf.apply(this, arguments) : undefined;
         const node = this;
+        // 标记"工作流加载期"：onConfigure 恢复存档连线会走 onConnectionsChange，
+        // 这段期间的连线是合法存档，守卫必须放过，否则会误删 + 踩响应式 Proxy 报错。
+        node.__wmConfiguring = true;
+        let r;
+        try {
+            r = origConf ? origConf.apply(this, arguments) : undefined;
+        } finally {
+            node.__wmConfiguring = false;
+        }
         if (config && config.preset_text_data) {
             try { applyData(node, normalizeData(JSON.parse(config.preset_text_data))); }
             catch (e) { applyData(node, loadData(node)); ensureSeed(node); }
@@ -1877,6 +1923,9 @@ function patchNodeType(nodeType) {
             applyData(node, loadData(node));
             ensureSeed(node);
         }
+        // 加载工作流会重建 inputs —— 把自动生成的 preset_text_data 连接点也清掉，
+        // 否则老工作流打开后那个残留口又跟「可选输入」叠在一起（见 _wmRemovePresetDataInput）。
+        try { _wmRemovePresetDataInput(node); } catch (e) {}
         try {
             buildUI(node);
             renderList(node, false);
@@ -1901,6 +1950,8 @@ function patchNodeType(nodeType) {
     nodeType.prototype.onConnectionsChange = function (type, slot, connect, linkInfo, nodeIn) {
         const INPUT = (typeof LiteGraph !== "undefined" && LiteGraph.INPUT) ? LiteGraph.INPUT : 1;
         const rr = origConn ? origConn.apply(this, arguments) : undefined;
+        // 工作流加载期放过：存档里的连线是合法数据，守卫不得误删（见 onConfigure）。
+        if (this.__wmConfiguring) return rr;
         if (type === INPUT && connect) {
             let reject = false, wlink = null;
             const inp = this.inputs && this.inputs[slot];
@@ -1910,7 +1961,11 @@ function patchNodeType(nodeType) {
                 const w = this.widgets.find((x) => x.name === DATA_WIDGET);
                 if (w && w.link != null) { reject = true; wlink = w.link; }
             }
-            if (reject) _wmRejectPresetDataLink(this, app, slot, wlink, linkInfo);
+            // 守卫绝不能把异常冒泡到连线/加载流程：否则一条脏连线就中止整个工作流。
+            if (reject) {
+                try { _wmRejectPresetDataLink(this, app, slot, wlink, linkInfo); }
+                catch (e) { console.warn("[WindMix] reject preset-data link failed", e); }
+            }
         }
         return rr;
     };
