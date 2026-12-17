@@ -101,7 +101,7 @@ app.registerExtension({
                     if (n === 0) {
                         imgAIndex = imgBIndex = 0;
                         imgA.src = ""; imgB.src = "";
-                        ctx.clearRect(0, 0, canvas.width, canvas.height);
+                        ctx.clearRect(0, 0, viewW, viewH);
                         renderFilmstrip();
                         return;
                     }
@@ -217,12 +217,27 @@ app.registerExtension({
                 container.appendChild(canvasWrapper);
 
                 const ctx = canvas.getContext("2d");
+                // 缩小适配时用高质量插值，避免默认低质量采样把原图缩糊
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = "high";
                 const imgA = new Image(); const imgB = new Image();
 
+                // 高分屏适配：canvas 的 backing store 尺寸 = CSS 尺寸 × devicePixelRatio，
+                // 再用 setTransform(dpr) 把绘制坐标统一成 CSS 逻辑像素。
+                // 否则在 125%/150% 缩放的屏幕上画布只有 1× 像素，图会被拉软（比原图糊）。
+                let viewW = 0, viewH = 0, curDpr = 1;
+                const syncCanvas = (w, h) => {
+                    const dpr = Math.max(1, window.devicePixelRatio || 1);
+                    viewW = w; viewH = h; curDpr = dpr;
+                    canvas.width = Math.max(1, Math.round(w * dpr));
+                    canvas.height = Math.max(1, Math.round(h * dpr));
+                    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+                };
+
                 const resetView = () => {
-                    if (!imgA.naturalWidth || canvas.width === 0) return;
-                    const scaleX = canvas.width / imgA.naturalWidth;
-                    const scaleY = canvas.height / imgA.naturalHeight;
+                    if (!imgA.naturalWidth || viewW === 0) return;
+                    const scaleX = viewW / imgA.naturalWidth;
+                    const scaleY = viewH / imgA.naturalHeight;
                     zoom = Math.min(scaleX, scaleY) * 0.98;
                     panX = 0; panY = 0;
                     autoFit = true; // Lock image sizing to node resizing
@@ -230,16 +245,19 @@ app.registerExtension({
                 };
 
                 const draw = () => {
-                    if (canvas.width === 0 || canvas.height === 0) return;
+                    if (viewW === 0 || viewH === 0) return;
+                    // 窗口被拖到不同 DPI 的显示器时，dpr 变了但 CSS 尺寸没变 → 重配画布
+                    const dprNow = Math.max(1, window.devicePixelRatio || 1);
+                    if (dprNow !== curDpr) syncCanvas(viewW, viewH);
 
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.clearRect(0, 0, viewW, viewH);
                     if (!imgA.complete || !imgB.complete || !imgA.naturalWidth) return;
 
                     const drawLayer = (img, clipArea = null) => {
                         ctx.save();
                         if (clipArea) { ctx.beginPath(); ctx.rect(clipArea.x, clipArea.y, clipArea.w, clipArea.h); ctx.clip(); }
                         let dw = img.naturalWidth * zoom; let dh = img.naturalHeight * zoom;
-                        const dx = (canvas.width - dw) / 2 + panX; const dy = (canvas.height - dh) / 2 + panY;
+                        const dx = (viewW - dw) / 2 + panX; const dy = (viewH - dh) / 2 + panY;
                         ctx.drawImage(img, dx, dy, dw, dh);
                         ctx.restore();
                     };
@@ -251,12 +269,12 @@ app.registerExtension({
                         ctx.globalCompositeOperation = "source-over";
                     } else {
                         drawLayer(imgB);
-                        const clip = isVertical ? { x:0, y:0, w:canvas.width, h:canvas.height * sliderPos } : { x:0, y:0, w:canvas.width * sliderPos, h:canvas.height };
+                        const clip = isVertical ? { x:0, y:0, w:viewW, h:viewH * sliderPos } : { x:0, y:0, w:viewW * sliderPos, h:viewH };
                         drawLayer(imgA, clip);
 
                         ctx.strokeStyle = "rgba(128,128,128,0.8)"; ctx.lineWidth = 1; ctx.beginPath();
-                        if (isVertical) { ctx.moveTo(0, canvas.height * sliderPos); ctx.lineTo(canvas.width, canvas.height * sliderPos); }
-                        else { ctx.moveTo(canvas.width * sliderPos, 0); ctx.lineTo(canvas.width * sliderPos, canvas.height); }
+                        if (isVertical) { ctx.moveTo(0, viewH * sliderPos); ctx.lineTo(viewW, viewH * sliderPos); }
+                        else { ctx.moveTo(viewW * sliderPos, 0); ctx.lineTo(viewW * sliderPos, viewH); }
                         ctx.stroke();
 
                         ctx.font = "bold 20px Arial"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
@@ -266,13 +284,13 @@ app.registerExtension({
                         const padX = 25; const padY = 20;
 
                         if (isVertical) {
-                            const lineY = canvas.height * sliderPos;
-                            const safeX = canvas.width - padX - 10;
+                            const lineY = viewH * sliderPos;
+                            const safeX = viewW - padX - 10;
                             ctx.strokeText(labelA, safeX, lineY - padY); ctx.fillText(labelA, safeX, lineY - padY);
                             ctx.strokeText(labelB, safeX, lineY + padY); ctx.fillText(labelB, safeX, lineY + padY);
                         } else {
-                            const lineX = canvas.width * sliderPos;
-                            const safeY = canvas.height - padY - 10;
+                            const lineX = viewW * sliderPos;
+                            const safeY = viewH - padY - 10;
                             ctx.strokeText(labelA, lineX - padX, safeY); ctx.fillText(labelA, lineX - padX, safeY);
                             ctx.strokeText(labelB, lineX + padX, safeY); ctx.fillText(labelB, lineX + padX, safeY);
                         }
@@ -320,8 +338,7 @@ app.registerExtension({
                     for (let entry of entries) {
                         const { width, height } = entry.contentRect;
                         if (width > 0 && height > 0) {
-                            canvas.width = width;
-                            canvas.height = height;
+                            syncCanvas(width, height);
                             // If autoFit is true, auto-scale the image. If false, retain user's custom zoom.
                             if (autoFit && imgA.naturalWidth) resetView(); else draw();
                         }
@@ -383,7 +400,7 @@ app.registerExtension({
                     imageUrls.length = 0;
                     imgAIndex = imgBIndex = 0;
                     imgA.src = ""; imgB.src = "";
-                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.clearRect(0, 0, viewW, viewH);
                     renderFilmstrip();
                     clearBtn.textContent = "Cleared";
                     clearBtn.style.background = "#3574f0";

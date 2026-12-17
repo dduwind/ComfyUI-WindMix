@@ -144,6 +144,26 @@ function injectStyle() {
 .wm2-pedit .fs .fstools button svg { width:12px; height:12px; flex:none; }
 .wm2-pedit .fs .fstools button.ok { color:var(--wm-lo-param); border-color:var(--wm-lo-param); background:var(--wm-lo-accent-soft); }
 .wm2-pedit .fs .fstools button.no { color:var(--wm-lo-warn); border-color:var(--wm-lo-warn); }
+/* 复制 / 粘贴的可见提示条：按钮变色太隐蔽（还得悬停才看得到 title），
+   读剪贴板要等授权 / 被拒 / 超时这类信息必须摆在弹窗里让人一眼看到。
+   提示条是绝对定位浮在内容框内部靠下（左右各留 14px，比内容框略窄），
+   出现/消失不参与布局，内容框不会被挤得上下跳。 */
+.wm2-pedit .wm2-ta-wrap { position:relative; flex:1 1 auto; min-height:130px; display:flex; min-width:0; }
+.wm2-pedit .wm2-ta-wrap textarea { flex:1 1 auto; }
+.wm2-pedit .cliptip { display:none; position:absolute; left:14px; right:14px; bottom:10px; z-index:6;
+  align-items:flex-start; gap:6px; padding:6px 10px; border-radius:6px; cursor:default;
+  border:1px solid var(--wm-lo-line2); background:var(--wm-lo-panel); color:var(--wm-lo-fg);
+  box-shadow:0 4px 14px rgba(0,0,0,.28);
+  font-size:11.5px; line-height:1.5; white-space:normal; word-break:break-word; }
+.wm2-pedit .cliptip.show { display:flex; }
+/* 成功/失败都铺不透明底色：半透明 accent-soft 会和下面内容框的文字叠在一起看不清。
+   先给纯 panel 色兜底，再叠一层极浅的色调（color-mix 结果不透明）。 */
+.wm2-pedit .cliptip.ok { color:var(--wm-lo-param); border-color:var(--wm-lo-param);
+  background:var(--wm-lo-panel);
+  background:color-mix(in srgb, var(--wm-lo-param) 12%, var(--wm-lo-panel)); }
+.wm2-pedit .cliptip.no { color:var(--wm-lo-warn); border-color:var(--wm-lo-warn);
+  background:var(--wm-lo-panel);
+  background:color-mix(in srgb, var(--wm-lo-warn) 12%, var(--wm-lo-panel)); }
 .wm2-pedit textarea { flex:1 1 auto; width:100%; min-height:130px; box-sizing:border-box; resize:none;
   background:var(--wm-lo-field); border:1px solid var(--wm-lo-line2); border-radius:8px; color:var(--wm-lo-fg);
   font-size:13px; padding:10px; font-family:inherit; line-height:1.55; outline:none; }
@@ -1108,7 +1128,37 @@ function openEditModal(node, entry, txtEl) {
     ta.value = entry.content || "";
     ta.placeholder = "在此输入文本内容…";
     ta.spellcheck = false;
-    m.append(ta);
+
+    // 内容框外包一层（position:relative），复制/粘贴的提示条绝对定位浮在框内靠下 ——
+    // 提示条出现/消失都不挤动内容框，否则整个框上下跳，很晃眼。
+    // 点一下提示条可提前收起，成功 2.5 秒、失败 5 秒自动消失。
+    const taWrap = document.createElement("div");
+    taWrap.className = "wm2-ta-wrap";
+    const clipTip = document.createElement("div");
+    clipTip.className = "cliptip";
+    taWrap.append(ta, clipTip);
+    m.append(taWrap);
+    let clipTipTimer = 0;
+    const showClipTip = (cls, msg, ms) => {
+        clipTip.className = "cliptip show" + (cls ? " " + cls : "");
+        clipTip.textContent = msg;
+        clearTimeout(clipTipTimer);
+        if (ms !== 0) clipTipTimer = setTimeout(() => { clipTip.className = "cliptip"; }, ms || 3200);
+    };
+    clipTip.addEventListener("click", () => { clearTimeout(clipTipTimer); clipTip.className = "cliptip"; });
+
+    // 记住内容框最后一次光标/选区：点按钮时焦点可能挪走，粘贴要落在用户原来看的位置
+    const lastSel = { s: ta.value.length, e: ta.value.length };
+    const rememberSel = () => {
+        if (Number.isInteger(ta.selectionStart) && Number.isInteger(ta.selectionEnd)) {
+            lastSel.s = ta.selectionStart; lastSel.e = ta.selectionEnd;
+        }
+    };
+    ta.addEventListener("select", rememberSel);
+    ta.addEventListener("input", rememberSel);
+    ta.addEventListener("keyup", rememberSel);
+    ta.addEventListener("mouseup", rememberSel);
+    ta.addEventListener("blur", rememberSel);
 
     // 自动补全实例（词库异步才建好）；先声明，下面的 fsApply 要拿它设字号。
     let ac = null, closedEarly = false;
@@ -1162,7 +1212,7 @@ function openEditModal(node, entry, txtEl) {
         b.title = title;
         b.__baseTitle = title;
         let timer = 0;
-        b.__flash = (cls, msg) => {
+        b.__flash = (cls, msg, keepTip) => {
             b.classList.remove("ok", "no");
             if (cls) b.classList.add(cls);
             b.title = msg;
@@ -1171,6 +1221,8 @@ function openEditModal(node, entry, txtEl) {
                 b.classList.remove("ok", "no");
                 b.title = b.__baseTitle;
             }, 1200);
+            // 同一句同时摆到弹窗里的可见提示条（keepTip 常驻、不自动消失）
+            showClipTip(cls, msg, keepTip === true ? 0 : (cls === "ok" ? 2500 : 5000));
         };
         return b;
     };
@@ -1207,32 +1259,94 @@ function openEditModal(node, entry, txtEl) {
     });
 
     // 粘贴：把剪贴板文字插到光标处（有选区就替换选区），其余内容一个字不动。
-    // 浏览器读剪贴板可能被拒（权限 / 非安全上下文），这时退回提示用户自己 Ctrl+V。
+    // 新版浏览器读剪贴板要先授权 —— 权限状态是 prompt 时 readText() 不报错，而是悬着
+    // 等用户在地址栏点「允许」。老代码 await 完再变按钮色，看着就是「点了没反应」。
+    // 现在：先同步发起 readText（保住用户手势）、并发查权限；1.5 秒没回来立刻在弹窗里
+    // 提示去地址栏允许；若用户随后点了允许，结果仍会自动插到原光标处。
     const pstBtn = makeTool(PASTE_SVG, "粘贴", "把剪贴板文字插入到光标处");
-    pstBtn.addEventListener("click", async () => {
-        let txt = null;
-        try {
-            txt = await navigator.clipboard.readText();
-        } catch (e) { txt = null; }
-        if (txt === null) {
-            ta.focus();
-            pstBtn.__flash("no", "读不到剪贴板，请直接 Ctrl+V 粘贴");
-            return;
-        }
-        if (!txt) {
-            ta.focus();
-            pstBtn.__flash("no", "剪贴板是空的，没有可粘贴的内容");
-            return;
-        }
-        const s = Number.isInteger(ta.selectionStart) ? ta.selectionStart : ta.value.length;
-        const e2 = Number.isInteger(ta.selectionEnd) ? ta.selectionEnd : s;
+    // 按钮抢焦点会让内容框选区丢失（粘贴位置跑偏），拦掉 mousedown 的默认聚焦行为
+    pstBtn.addEventListener("mousedown", (e) => e.preventDefault());
+    const insertClip = (txt) => {
+        rememberSel();
+        const s = Math.min(lastSel.s, ta.value.length);
+        const e2 = Math.min(Math.max(lastSel.e, s), ta.value.length);
         ta.value = ta.value.slice(0, s) + txt + ta.value.slice(e2);
         const pos = s + txt.length;
+        lastSel.s = lastSel.e = pos;
         ta.focus();
         try { ta.setSelectionRange(pos, pos); } catch (e3) {}
         // 内容被程序改过，补一个 input 事件（补全靠键盘事件触发，这里只是保持状态一致）
         ta.dispatchEvent(new Event("input", { bubbles: true }));
         pstBtn.__flash("ok", `已粘贴 ${txt.length} 字`);
+    };
+    pstBtn.addEventListener("click", () => {
+        showClipTip("", "正在读取剪贴板…", 0);
+        if (!navigator.clipboard || typeof navigator.clipboard.readText !== "function") {
+            ta.focus();
+            pstBtn.__flash("no", "当前页面不是安全上下文，浏览器禁止读剪贴板；请直接 Ctrl+V 粘贴", true);
+            return;
+        }
+        // 立刻同步调用 readText —— 先 await 别的再调用会丢掉用户手势，被浏览器直接拒
+        let readP;
+        try {
+            readP = navigator.clipboard.readText();
+        } catch (e) {
+            ta.focus();
+            pstBtn.__flash("no", "读不到剪贴板，请直接 Ctrl+V 粘贴", true);
+            return;
+        }
+        // 并发查权限状态（只用来把提示写具体，不阻塞 readText）
+        let perm = null;
+        try {
+            if (navigator.permissions && navigator.permissions.query) {
+                navigator.permissions.query({ name: "clipboard-read" }).then((p) => {
+                    perm = p.state;
+                    p.onchange = () => { perm = p.state; };
+                }).catch(() => {});
+            }
+        } catch (e) {}
+        let done = false;
+        const snap = ta.value;
+        const tmo = setTimeout(() => {
+            if (done) return;
+            // 超时不放弃这次读取：pending 的 Promise 可能还在等用户点允许，resolved 后照常插入
+            const hint = perm === "denied"
+                ? "剪贴板读取被拒绝：点地址栏左侧的站点图标，把「剪贴板」改成允许后重试；也可以直接 Ctrl+V"
+                : "浏览器在等你在地址栏弹窗点「允许」读取剪贴板（没弹出就点地址栏左侧图标手动放行）；点允许后会自动粘贴，也可以直接 Ctrl+V";
+            ta.focus();
+            pstBtn.__flash("no", "还在等剪贴板授权…", true);
+            showClipTip("no", hint, 0);
+        }, 1500);
+        const finishFail = (msg) => {
+            if (done) return;
+            done = true;
+            clearTimeout(tmo);
+            ta.focus();
+            pstBtn.__flash("no", msg, true);
+        };
+        readP.then((txt) => {
+            if (done) return;
+            if (txt === null || txt === undefined) { finishFail("读不到剪贴板，请直接 Ctrl+V 粘贴"); return; }
+            if (!txt) { finishFail("剪贴板是空的，没有可粘贴的内容"); return; }
+            done = true;
+            clearTimeout(tmo);
+            if (!bd.isConnected) return;            // 弹窗已关，别突然往哪儿粘
+            if (ta.value !== snap) {                // 等待期间内容被改过：不自动插，免得打乱
+                ta.focus();
+                pstBtn.__flash("no", "已读到剪贴板，但期间内容有改动，未自动粘贴", true);
+                return;
+            }
+            insertClip(txt);
+        }).catch((err) => {
+            const name = (err && err.name) || "";
+            if (name === "NotAllowedError" || name === "SecurityError") {
+                finishFail(perm === "denied"
+                    ? "剪贴板读取被拒绝：请在地址栏站点权限里允许「剪贴板」后重试，或直接 Ctrl+V"
+                    : "浏览器拒绝了读剪贴板：点地址栏左侧图标允许「剪贴板」后重试，或直接 Ctrl+V");
+            } else {
+                finishFail("读不到剪贴板，请直接 Ctrl+V 粘贴");
+            }
+        });
     });
 
     tools.append(cpBtn, pstBtn);
